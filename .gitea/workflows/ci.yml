@@ -6,13 +6,26 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   checks:
-    uses: gianluca/gitea-ci/.gitea/workflows/node-app-ci.yml@v1.0.3
-    with:
-      node-version: '22'
-      run-tests: true
-      run-lint: false
-      run-typecheck: false
-      run-prisma-generate: false
-      run-build: true
+    runs-on: ubuntu-latest
+    container:
+      image: node:22-bookworm
+    env:
+      CI: 'true'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Install dependencies
+        run: npm ci
+      - name: Type check
+        run: npm run type-check
+      - name: Build
+        run: npm run build
+      - name: Run tests
+        run: npm test
+      - name: Run backup tests
+        run: npm run test:backup
