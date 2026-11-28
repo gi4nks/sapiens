@@ -1,0 +1,80 @@
+{
+  "name": "@gi4nks/sapiens",
+  "version": "1.0.0",
+  "description": "Self-hosted personal memory service with PostgreSQL + pgvector, human-in-the-loop approval, and scoped Bearer grants",
+  "license": "MIT",
+  "author": "gi4nks",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gi4nks/sapiens.git"
+  },
+  "homepage": "https://github.com/gi4nks/sapiens#readme",
+  "bugs": {
+    "url": "https://github.com/gi4nks/sapiens/issues"
+  },
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.js"
+    }
+  },
+  "bin": {
+    "sapiens": "./dist/client-cli.js",
+    "sapiens-portable": "./dist/portability/cli.js"
+  },
+  "engines": {
+    "node": ">=22.13.0 || >=24"
+  },
+  "scripts": {
+    "dev": "node --env-file=.env --import tsx --watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node --env-file=.env dist/server.js",
+    "worker": "node --env-file=.env dist/worker.js",
+    "mcp": "node --env-file=.env dist/mcp.js",
+    "migrate": "node --env-file=.env dist/migrate.js",
+    "preflight": "node --env-file=.env dist/preflight.js",
+    "connector:create": "node --env-file=.env dist/grant-connector.js",
+    "connector:admin": "node --env-file=.env dist/connectors-admin.js",
+    "deletions:export": "node --env-file=.env dist/deletion-overlay-export.js",
+    "sapiens": "node --env-file=.env dist/client-cli.js",
+    "sapiens:portable": "node --env-file=.env dist/portability/cli.js",
+    "blobs:inventory": "node --env-file=.env dist/blob-inventory.js",
+    "test:consumer-recall": "NODE_ENV=test node --import tsx scripts/verify-consumer-recall.mjs",
+    "test:consumer-ui": "NODE_ENV=test node --import tsx scripts/verify-consumer-ui.mjs",
+    "test:consumer-revisions": "NODE_ENV=test node --import tsx scripts/verify-consumer-revisions.mjs",
+    "test": "vitest run",
+    "test:integration": "node scripts/require-test-database.mjs && vitest run --config tests/integration/vitest.config.ts",
+    "test:postgres": "bash scripts/run-postgres-integration.sh",
+    "test:backup": "bash tests/backup-receiver.test.sh",
+    "test:recovery-validation": "python3 tests/recovery-restore.test.py",
+    "test:recovery-drill": "bash scripts/run-recovery-drill.sh",
+    "type-check": "tsc --noEmit -p tsconfig.json",
+    "release": "npx --yes commit-and-tag-version",
+    "release:minor": "npx --yes commit-and-tag-version --release-as minor",
+    "release:major": "npx --yes commit-and-tag-version --release-as major",
+    "release:dry": "npx --yes commit-and-tag-version --dry-run",
+    "postrelease": "git push --follow-tags origin main"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.0",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "fast-xml-parser": "^5.12.1",
+    "fastify": "^5.6.2",
+    "fflate": "^0.8.3",
+    "parse5": "^8.1.1",
+    "pdfjs-dist": "^6.5.438",
+    "pg": "^8.16.3",
+    "tesseract.js": "^7.0.0",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.1",
+    "@types/pg": "^8.15.6",
+    "pdf-lib": "^1.17.1",
+    "tsx": "^4.20.6",
+    "typescript": "~5.9.3",
+    "vitest": "^4.0.8"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "types": [
+    {"type": "feat", "section": "Features"},
+    {"type": "fix", "section": "Bug Fixes"},
+    {"type": "perf", "section": "Performance Improvements"},
+    {"type": "revert", "section": "Reverts"},
+    {"type": "docs", "section": "Documentation"},
+    {"type": "style", "section": "Styles"},
+    {"type": "refactor", "section": "Refactoring"},
+    {"type": "test", "section": "Tests"},
+    {"type": "build", "section": "Build System"},
+    {"type": "ci", "section": "CI"},
+    {"type": "chore", "section": "Chores"}
+  ],
+  "commitUrlFormat": "https://github.com/gi4nks/sapiens/commit/{{hash}}",
+  "compareUrlFormat": "https://github.com/gi4nks/sapiens/compare/{{previousTag}}...{{currentTag}}",
+  "issueUrlFormat": "https://github.com/gi4nks/sapiens/issues/{{id}}"
+}

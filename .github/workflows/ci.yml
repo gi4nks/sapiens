@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run type-check
+      - run: npm run build
+      - run: npm test
+      - run: npm run test:backup
+
+  postgres-integration:
+    runs-on: ubuntu-latest
+    container: node:22-bookworm
+    services:
+      db:
+        image: pgvector/pgvector:pg17-bookworm
+        env:
+          POSTGRES_USER: sapiens_test
+          POSTGRES_DB: sapiens_test_000000000001
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=256m
+          --health-cmd "pg_isready -U sapiens_test -d sapiens_test_000000000001"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      NODE_ENV: test
+      SAPIENS_TEST_DATABASE_URL: postgres://sapiens_test@db:5432/sapiens_test_000000000001
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:integration

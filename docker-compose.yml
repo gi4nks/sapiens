@@ -1,0 +1,118 @@
+name: sapiens
+
+services:
+  db:
+    image: pgvector/pgvector:pg17-bookworm
+    container_name: sapiens-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sapiens_owner
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password
+      SAPIENS_APP_DB_PASSWORD: ${SAPIENS_APP_DB_PASSWORD:?set in the protected .env file}
+    secrets:
+      - db_owner_password
+    volumes:
+      - sapiens-postgres:/var/lib/postgresql/data
+      - ./deploy/postgres-init.sh:/docker-entrypoint-initdb.d/001-sapiens.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sapiens_owner -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [sapiens]
+
+  api:
+    build: .
+    container_name: sapiens-api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      SAPIENS_HOST: 0.0.0.0
+      SAPIENS_PORT: 8787
+      DATABASE_URL_FILE: /run/secrets/app_database_url
+      INFERENCE_BASE_URL: ${INFERENCE_BASE_URL:-}
+      INFERENCE_API_TOKEN: ${INFERENCE_API_TOKEN:-}
+      INFERENCE_MODEL: ${INFERENCE_MODEL:-qwen3.5:9b-mlx}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-}
+      EMBEDDING_API_TOKEN: ${EMBEDDING_API_TOKEN:-}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-}
+      EMBEDDING_MIN_SIMILARITY: ${EMBEDDING_MIN_SIMILARITY:-0.7}
+      SAPIENS_BLOB_DIR: /data/blobs
+      SAPIENS_CHANGE_FEED_RETENTION_DAYS: ${SAPIENS_CHANGE_FEED_RETENTION_DAYS:-90}
+      SAPIENS_SUPPRESSION_HMAC_KEY: ${SAPIENS_SUPPRESSION_HMAC_KEY:-}
+      SAPIENS_RATE_LIMIT_WINDOW_MS: ${SAPIENS_RATE_LIMIT_WINDOW_MS:-60000}
+      SAPIENS_RATE_LIMIT_MAX: ${SAPIENS_RATE_LIMIT_MAX:-120}
+      SAPIENS_IP_RATE_LIMIT_MAX: ${SAPIENS_IP_RATE_LIMIT_MAX:-300}
+      SAPIENS_MAX_INFERENCE_CONCURRENCY: ${SAPIENS_MAX_INFERENCE_CONCURRENCY:-2}
+      SAPIENS_MAX_INFERENCE_PENDING: ${SAPIENS_MAX_INFERENCE_PENDING:-8}
+      SAPIENS_MAX_INFERENCE_PER_CLIENT: ${SAPIENS_MAX_INFERENCE_PER_CLIENT:-1}
+      SAPIENS_MAX_INFERENCE_PENDING_PER_CLIENT: ${SAPIENS_MAX_INFERENCE_PENDING_PER_CLIENT:-2}
+      SAPIENS_MAX_DOCUMENT_BYTES: ${SAPIENS_MAX_DOCUMENT_BYTES:-10485760}
+      SAPIENS_MAX_DOCUMENT_PAGES: ${SAPIENS_MAX_DOCUMENT_PAGES:-100}
+      SAPIENS_OCR_ENABLED: ${SAPIENS_OCR_ENABLED:-true}
+      SAPIENS_METRICS_TOKEN: ${SAPIENS_METRICS_TOKEN:-}
+    secrets:
+      - app_database_url
+    volumes:
+      - sapiens-blobs:/data/blobs
+    ports:
+      - "${SAPIENS_PUBLISH_HOST:-127.0.0.1}:${SAPIENS_PORT:-8787}:8787"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    networks: [sapiens]
+
+  worker:
+    build: .
+    container_name: sapiens-worker
+    restart: unless-stopped
+    command: ["node", "dist/worker.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL_FILE: /run/secrets/app_database_url
+      INFERENCE_BASE_URL: ${INFERENCE_BASE_URL:-}
+      INFERENCE_API_TOKEN: ${INFERENCE_API_TOKEN:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-}
+      EMBEDDING_API_TOKEN: ${EMBEDDING_API_TOKEN:-}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-}
+      EMBEDDING_MIN_SIMILARITY: ${EMBEDDING_MIN_SIMILARITY:-0.7}
+      SAPIENS_BLOB_DIR: /data/blobs
+      SAPIENS_CHANGE_FEED_RETENTION_DAYS: ${SAPIENS_CHANGE_FEED_RETENTION_DAYS:-90}
+      SAPIENS_SUPPRESSION_HMAC_KEY: ${SAPIENS_SUPPRESSION_HMAC_KEY:-}
+      SAPIENS_MAX_DOCUMENT_BYTES: ${SAPIENS_MAX_DOCUMENT_BYTES:-10485760}
+      SAPIENS_MAX_DOCUMENT_PAGES: ${SAPIENS_MAX_DOCUMENT_PAGES:-100}
+      SAPIENS_OCR_ENABLED: ${SAPIENS_OCR_ENABLED:-true}
+    secrets:
+      - app_database_url
+    volumes:
+      - sapiens-blobs:/data/blobs
+    mem_limit: 1g
+    cpus: 1.0
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [sapiens]
+
+volumes:
+  sapiens-postgres:
+    external: true
+    name: source_sapiens-postgres
+  sapiens-blobs:
+
+networks:
+  sapiens:
+    name: sapiens-private
+
+secrets:
+  db_owner_password:
+    file: ${SAPIENS_SECRETS_DIR:-./secrets}/db_owner_password
+  app_database_url:
+    file: ${SAPIENS_SECRETS_DIR:-./secrets}/app_database_url

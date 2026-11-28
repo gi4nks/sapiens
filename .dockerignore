@@ -1,0 +1,12 @@
+.git
+.codegraph
+node_modules
+dist
+coverage
+.env
+.env.*
+secrets
+data
+*.log
+docs
+tests

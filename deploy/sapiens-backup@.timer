@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Sapiens recovery bundle (%i)
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 UTC
+RandomizedDelaySec=5min
+Persistent=true
+Unit=sapiens-backup@%i.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=Sapiens encrypted recovery bundle (%i)
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=%i
+EnvironmentFile=/etc/sapiens/backup.env
+ExecStart=/bin/bash -c 'exec /bin/bash "$SAPIENS_SOURCE_DIR/deploy/backup-cron.sh"'
+UMask=0077
+TimeoutStartSec=30min
