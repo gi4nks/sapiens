@@ -50,6 +50,9 @@ curl -fsS http://127.0.0.1:8787/ready
 ## Tests and Checks
 
 ```sh
+make check          # type-check + build + test
+make db-migrate     # build + apply pending SQL migrations
+make db-preflight   # build + verify config and schema readiness
 npm run type-check
 npm run build
 npm test
@@ -79,6 +82,7 @@ GitHub Actions workflows are configured in [CI](.github/workflows/ci.yml) and [R
 
 - [Documentation Index](docs/README.md)
 - [Architecture & Diagrams](docs/ARCHITECTURE.md)
+- [Database & Migrations](docs/database.md)
 - [Installation Guide](docs/INSTALLATION.md)
 - [User Manual](docs/USER-MANUAL.md)
 - [API Reference (`/v1`)](docs/api-usage.md)

@@ -3,6 +3,7 @@
 | Document | Contents |
 | --- | --- |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Mermaid component diagrams, memory lifecycle, and security boundaries |
+| [database.md](database.md) | PostgreSQL schema management, custom SQL migrations, advisory lock, and Makefile commands |
 | [INSTALLATION.md](INSTALLATION.md) | Prerequisites, local setup, Docker Compose, migrations, and first grant |
 | [USER-MANUAL.md](USER-MANUAL.md) | Operational manual for REST API, CLI, SDK, MCP server, documents, and Admin UI |
 | [api-usage.md](api-usage.md) | Detailed reference for all `/v1` endpoints and error codes |
