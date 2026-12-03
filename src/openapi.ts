@@ -24,6 +24,8 @@ import {
   memoryRecordSchema,
   memorySuppressionWriteSchema,
   knowledgePackWriteSchema,
+  canonicalFactRecordSchema,
+  canonicalFactWriteSchema,
   scopeHorizonPolicySchema,
 } from './memory/types.js';
 
@@ -164,6 +166,7 @@ const memoryStatsSchema = z.object({
 const contextResponseSchema = z.object({
   purpose: z.string(),
   scope: z.string(),
+  canonicalFacts: z.array(canonicalFactRecordSchema).optional(),
   items: z.array(memoryRecordSchema.extend({
     channel: z.literal('memory'),
     evidenceVersion: z.string(),
@@ -183,6 +186,22 @@ const contextResponseSchema = z.object({
   budget: z.object({ requestedTokens: z.number().int(), usedTokens: z.number().int(), tokenizer: z.string(), estimationMarginTokens: z.number().int().nonnegative() }),
   candidateCounts: z.object({ memories: z.number().int().nonnegative(), documents: z.number().int().nonnegative() }),
   omittedCounts: z.object({ memories: z.number().int().nonnegative(), documents: z.number().int().nonnegative() }),
+});
+
+const canonicalFactsResponseSchema = z.object({
+  scope: z.string(),
+  groundingPolicy: z.literal('strict_verbatim'),
+  facts: z.record(z.string(), z.object({
+    value: z.string(),
+    valueJson: z.record(z.string(), z.unknown()),
+    revision: z.number().int().positive(),
+    validFrom: z.string().datetime(),
+    alwaysInclude: z.boolean(),
+    verified: z.literal(true),
+  })),
+  items: z.array(canonicalFactRecordSchema),
+  missingKeys: z.array(z.string()),
+  timeSnapshot: z.string().datetime(),
 });
 
 const exportResponseSchema = z.object({
@@ -295,6 +314,9 @@ export function buildOpenApiDocument(): Record<string, unknown> {
         SearchRequest: toOpenApiSchema(searchSchema),
         ContextRequest: toOpenApiSchema(contextSchema),
         ContextResponse: toOpenApiSchema(contextResponseSchema),
+        CanonicalFactWrite: toOpenApiSchema(canonicalFactWriteSchema),
+        CanonicalFactRecord: toOpenApiSchema(canonicalFactRecordSchema),
+        CanonicalFactsResponse: toOpenApiSchema(canonicalFactsResponseSchema),
         ExportQuery: toOpenApiSchema(exportSchema),
         ExportResponse: toOpenApiSchema(exportResponseSchema),
         HealthStatus: toOpenApiSchema(healthSchema),
@@ -647,6 +669,48 @@ export function buildOpenApiDocument(): Record<string, unknown> {
           requestBody: { required: true, content: jsonContent(ref('ContextRequest')) },
           responses: {
             '200': { description: 'Context items and source IDs', content: jsonContent(ref('ContextResponse')) },
+            ...commonErrors,
+          },
+        },
+      },
+      '/v1/facts/canonical': {
+        get: {
+          summary: 'Fetch verified deterministic canonical facts verbatim with explicit missingKeys',
+          security: secured,
+          parameters: [
+            { name: 'scope', in: 'query', schema: { type: 'string', default: 'personal' } },
+            { name: 'keys', in: 'query', schema: { type: 'string' }, description: 'Comma-separated fact keys' },
+            { name: 'alwaysIncludeOnly', in: 'query', schema: { type: 'boolean' } },
+          ],
+          responses: {
+            '200': { description: 'Deterministic canonical facts map and missingKeys', content: jsonContent(ref('CanonicalFactsResponse')) },
+            ...commonErrors,
+          },
+        },
+      },
+      '/v1/facts/canonical/{factKey}': {
+        put: {
+          summary: 'Upsert a canonical fact (superseding any previous active value atomically)',
+          security: secured,
+          parameters: [{ name: 'factKey', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: { required: true, content: jsonContent(ref('CanonicalFactWrite')) },
+          responses: {
+            '200': {
+              description: 'Persisted canonical fact',
+              content: jsonContent({ type: 'object', properties: { fact: ref('CanonicalFactRecord') }, required: ['fact'] }),
+            },
+            ...commonErrors,
+          },
+        },
+        delete: {
+          summary: 'Supersede/delete an active canonical fact',
+          security: secured,
+          parameters: [
+            { name: 'factKey', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'scope', in: 'query', schema: { type: 'string', default: 'personal' } },
+          ],
+          responses: {
+            '204': { description: 'Canonical fact superseded' },
             ...commonErrors,
           },
         },

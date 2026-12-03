@@ -2,7 +2,7 @@ import { createInterface } from 'node:readline';
 import { z } from 'zod';
 import { SapiensClient, type SapiensClientOptions } from './client.js';
 import { contextSchema, documentSearchSchema, idSchema, searchSchema } from './contracts.js';
-import { memoryCorrectionSchema, memoryCreateRequestSchema } from './memory/types.js';
+import { canonicalFactKeySchema, memoryCorrectionSchema, memoryCreateRequestSchema } from './memory/types.js';
 
 export interface McpToolDefinition {
   name: string;
@@ -24,6 +24,10 @@ const correctInputSchema = memoryCorrectionSchema.safeExtend({
 const forgetInputSchema = z.object({
   id: idSchema,
   confirm: z.literal(true),
+}).strict();
+const canonicalFactsGetSchema = z.object({
+  scope: z.string().trim().min(1).max(240).default('personal'),
+  keys: z.array(canonicalFactKeySchema).max(50).optional(),
 }).strict();
 
 /** Creates the narrow MCP tool set backed by the Sapiens REST API. */
@@ -102,6 +106,17 @@ export function createMcpTools(client: SapiensApiClient): McpToolDefinition[] {
         return client.request('DELETE', `/v1/documents/${encodeURIComponent(id)}`);
       },
     },
+    {
+      name: 'canonical_facts_get',
+      description: 'Fetch verified deterministic canonical facts (e.g., identity.full_name, identity.residence_city) verbatim with explicit missingKeys so the assistant never invents unknown facts.',
+      schema: canonicalFactsGetSchema,
+      execute: (args) => {
+        const parsed = canonicalFactsGetSchema.parse(args);
+        const query = new URLSearchParams({ scope: parsed.scope });
+        if (parsed.keys?.length) query.set('keys', parsed.keys.join(','));
+        return client.request('GET', `/v1/facts/canonical?${query}`);
+      },
+    },
   ];
 }
 
@@ -116,6 +131,7 @@ export interface JsonRpcRequest {
 export async function handleMcpRequest(
   request: JsonRpcRequest,
   tools: McpToolDefinition[],
+  client?: SapiensApiClient,
 ): Promise<Record<string, unknown> | null> {
   if (request.jsonrpc !== '2.0') {
     return { jsonrpc: '2.0', id: request.id ?? null, error: { code: -32600, message: 'Invalid Request' } };
@@ -132,10 +148,56 @@ export async function handleMcpRequest(
       id: request.id,
       result: {
         protocolVersion: '2024-11-05',
-        capabilities: { tools: {} },
-        serverInfo: { name: 'sapiens-mcp', version: '0.1.0' },
+        capabilities: { tools: {}, resources: {} },
+        serverInfo: { name: 'sapiens-mcp', version: '1.1.0' },
       },
     };
+  }
+
+  if (request.method === 'resources/list') {
+    return {
+      jsonrpc: '2.0',
+      id: request.id,
+      result: {
+        resources: [
+          {
+            uri: 'sapiens://profile/personal',
+            name: 'Personal Canonical Profile',
+            description: 'Verified verbatim canonical facts for scope personal (zero-hallucination identity & core facts).',
+            mimeType: 'application/json',
+          },
+        ],
+      },
+    };
+  }
+
+  if (request.method === 'resources/read') {
+    const uri = typeof request.params?.uri === 'string' ? request.params.uri : '';
+    const match = /^sapiens:\/\/profile\/([A-Za-z0-9._:/-]+)$/.exec(uri);
+    if (!match || !client) {
+      return {
+        jsonrpc: '2.0',
+        id: request.id,
+        error: { code: -32602, message: !match ? `Unknown resource URI: ${uri}` : 'MCP client unavailable for resource read' },
+      };
+    }
+    const scope = match[1]!;
+    try {
+      const data = await client.request('GET', `/v1/facts/canonical?${new URLSearchParams({ scope, alwaysIncludeOnly: 'true' })}`);
+      return {
+        jsonrpc: '2.0',
+        id: request.id,
+        result: {
+          contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }],
+        },
+      };
+    } catch (error) {
+      return {
+        jsonrpc: '2.0',
+        id: request.id,
+        error: { code: -32603, message: error instanceof Error ? error.message : 'resource read failed' },
+      };
+    }
   }
 
   if (request.method === 'tools/list') {
@@ -210,7 +272,7 @@ async function runStdioServer(): Promise<void> {
     if (!trimmed) continue;
     try {
       const req = JSON.parse(trimmed) as JsonRpcRequest;
-      const res = await handleMcpRequest(req, tools);
+      const res = await handleMcpRequest(req, tools, client);
       if (res) process.stdout.write(`${JSON.stringify(res)}\n`);
     } catch {
       process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } })}\n`);

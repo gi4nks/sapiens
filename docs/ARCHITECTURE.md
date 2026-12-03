@@ -51,6 +51,7 @@ stateDiagram-v2
 ```
 
 - **No auto-promotion**: records start as `proposed` and become searchable only after confirmation (`confirmed`).
+- **Dual-Track retrieval**: `canonical_facts` enforces at most one active `confirmed` value per `(scope, fact_key)` (`GET/PUT/DELETE /v1/facts/canonical`), injects verified facts always-on into `POST /v1/context` before hybrid FTS/`pgvector` recall, and exposes `canonical_facts_get` + `sapiens://profile/personal` over MCP with explicit `missingKeys`.
 - **Three horizons**: `short` (session/current tasks), `medium` (active projects/goals), `long` (identity, preferences, and durable facts).
 - **Least privilege**: each client receives a Bearer token (stored only as a SHA-256 hash in `connector_grants`) scoped to explicit capabilities (`memory:read:<scope>`, `memory:write:<scope>`, `memory:approve:<scope>`, `document:read:<scope>`, etc.).
 - **Deterministic fallback**: if the LLM/embedding endpoint is offline, CRUD, approvals, FTS search, export, and audit remain operational.

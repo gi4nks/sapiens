@@ -35,6 +35,12 @@ export const contextSchema = z.object({
   tokenBudget: z.number().int().min(128).max(8000).default(2000),
   includeDocuments: z.boolean().default(false),
   documentLimit: z.number().int().min(1).max(10).default(3),
+  includeCanonical: z.boolean().default(true),
+}).strict();
+export const canonicalFactsQuerySchema = z.object({
+  scope: z.string().trim().min(1).max(240).default('personal'),
+  keys: z.string().trim().min(1).max(2000).optional(),
+  alwaysIncludeOnly: z.coerce.boolean().optional(),
 }).strict();
 export const knowledgePackResolveSchema = z.object({
   query: z.string().trim().min(1).max(500).refine((value) => !containsCredential(value), 'query appears to contain a credential'),

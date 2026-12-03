@@ -101,6 +101,33 @@ export const knowledgePackWriteSchema = z.object({
   }
 });
 export type KnowledgePackWrite = z.infer<typeof knowledgePackWriteSchema>;
+
+export const canonicalFactKeySchema = z.string().trim().min(2).max(120).regex(/^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/);
+export const canonicalFactWriteSchema = z.object({
+  scope: z.string().trim().min(1).max(240).default('personal'),
+  valueText: z.string().trim().min(1).max(2000).refine((v) => !containsCredential(v), 'valueText appears to contain a credential'),
+  valueJson: z.record(z.string(), z.unknown()).default({}),
+  alwaysInclude: z.boolean().default(true),
+  sourceMemoryId: z.string().uuid().optional(),
+}).strict();
+export const canonicalFactRecordSchema = z.object({
+  id: z.string().uuid(),
+  scope: z.string(),
+  factKey: canonicalFactKeySchema,
+  valueText: z.string(),
+  valueJson: z.record(z.string(), z.unknown()),
+  status: memoryStatusSchema,
+  revision: z.number().int().positive(),
+  alwaysInclude: z.boolean(),
+  validFrom: z.string().datetime(),
+  validUntil: z.string().datetime().nullable().optional(),
+  sourceMemoryId: z.string().uuid().nullable().optional(),
+  updatedBy: z.string(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+}).strict();
+export type CanonicalFactWrite = z.infer<typeof canonicalFactWriteSchema>;
+export type CanonicalFactRecord = z.infer<typeof canonicalFactRecordSchema>;
 export interface KnowledgePackDefinition extends KnowledgePackWrite {
   id: string;
   version: number;
@@ -458,6 +485,9 @@ export interface MemoryRepository {
   upsertKnowledgePack?(input: KnowledgePackWrite, actorClient: string): Promise<KnowledgePackDefinition>;
   getKnowledgePack?(id: string): Promise<KnowledgePackDefinition | null>;
   deleteKnowledgePack?(id: string, actorClient: string): Promise<boolean>;
+  listCanonicalFacts?(scope: string, options?: { keys?: string[]; alwaysIncludeOnly?: boolean }): Promise<CanonicalFactRecord[]>;
+  upsertCanonicalFact?(factKey: string, input: CanonicalFactWrite, actorClient: string): Promise<CanonicalFactRecord>;
+  deleteCanonicalFact?(scope: string, factKey: string, actorClient: string): Promise<boolean>;
   get(id: string, scopes: string[]): Promise<MemoryRecord | null>;
   versions(id: string, scopes: string[]): Promise<MemoryVersion[] | null>;
   list(filter: MemoryListFilter, scopes: string[]): Promise<MemoryListResult>;

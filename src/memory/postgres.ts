@@ -33,6 +33,8 @@ import type {
   MemorySuppressionWrite,
   KnowledgePackDefinition,
   KnowledgePackWrite,
+  CanonicalFactRecord,
+  CanonicalFactWrite,
   MemoryRecord,
   MemoryRepository,
   MemoryStats,
@@ -306,6 +308,174 @@ export class PostgresMemoryRepository implements MemoryRepository {
       return true;
     } catch (error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }
+  }
+
+  async listCanonicalFacts(
+    scope: string,
+    options?: { keys?: string[]; alwaysIncludeOnly?: boolean },
+  ): Promise<CanonicalFactRecord[]> {
+    const keys = options?.keys?.length ? options.keys : null;
+    const alwaysOnly = options?.alwaysIncludeOnly ?? false;
+    const result = await this.pool.query<{
+      id: string;
+      scope: string;
+      fact_key: string;
+      value_text: string;
+      value_json: Record<string, unknown>;
+      status: CanonicalFactRecord['status'];
+      revision: number;
+      always_include: boolean;
+      valid_from: Date;
+      valid_until: Date | null;
+      source_memory_id: string | null;
+      updated_by: string;
+      created_at: Date;
+      updated_at: Date;
+    }>(
+      `SELECT id, scope, fact_key, value_text, value_json, status, revision, always_include,
+              valid_from, valid_until, source_memory_id, updated_by, created_at, updated_at
+       FROM canonical_facts
+       WHERE scope = $1
+         AND status = 'confirmed'
+         AND valid_from <= now()
+         AND (valid_until IS NULL OR valid_until > now())
+         AND ($2::text[] IS NULL OR fact_key = ANY($2::text[]))
+         AND ($3::boolean = false OR always_include = true)
+       ORDER BY fact_key ASC`,
+      [scope, keys, alwaysOnly],
+    );
+    return result.rows.map((row) => ({
+      id: row.id,
+      scope: row.scope,
+      factKey: row.fact_key,
+      valueText: row.value_text,
+      valueJson: row.value_json ?? {},
+      status: row.status,
+      revision: row.revision,
+      alwaysInclude: row.always_include,
+      validFrom: row.valid_from.toISOString(),
+      validUntil: row.valid_until ? row.valid_until.toISOString() : null,
+      sourceMemoryId: row.source_memory_id,
+      updatedBy: row.updated_by,
+      createdAt: row.created_at.toISOString(),
+      updatedAt: row.updated_at.toISOString(),
+    }));
+  }
+
+  async upsertCanonicalFact(
+    factKey: string,
+    input: CanonicalFactWrite,
+    actorClient: string,
+  ): Promise<CanonicalFactRecord> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const existing = await client.query<{ id: string; revision: number }>(
+        `SELECT id, revision FROM canonical_facts
+         WHERE scope = $1 AND fact_key = $2 AND status = 'confirmed' AND valid_until IS NULL
+         FOR UPDATE`,
+        [input.scope, factKey],
+      );
+      const prev = existing.rows[0];
+      const nextRevision = prev ? prev.revision + 1 : 1;
+      if (prev) {
+        await client.query(
+          `UPDATE canonical_facts SET status = 'superseded', valid_until = now(), updated_at = now()
+           WHERE id = $1`,
+          [prev.id],
+        );
+      }
+      const inserted = await client.query<{
+        id: string;
+        scope: string;
+        fact_key: string;
+        value_text: string;
+        value_json: Record<string, unknown>;
+        status: CanonicalFactRecord['status'];
+        revision: number;
+        always_include: boolean;
+        valid_from: Date;
+        valid_until: Date | null;
+        source_memory_id: string | null;
+        updated_by: string;
+        created_at: Date;
+        updated_at: Date;
+      }>(
+        `INSERT INTO canonical_facts
+           (scope, fact_key, value_text, value_json, status, revision, always_include, source_memory_id, updated_by)
+         VALUES ($1, $2, $3, $4::jsonb, 'confirmed', $5, $6, $7, $8)
+         RETURNING id, scope, fact_key, value_text, value_json, status, revision, always_include,
+                   valid_from, valid_until, source_memory_id, updated_by, created_at, updated_at`,
+        [
+          input.scope,
+          factKey,
+          input.valueText,
+          JSON.stringify(input.valueJson ?? {}),
+          nextRevision,
+          input.alwaysInclude ?? true,
+          input.sourceMemoryId ?? null,
+          actorClient,
+        ],
+      );
+      const row = inserted.rows[0]!;
+      await client.query(
+        `INSERT INTO memory_audit(actor_client, action, target_id, metadata)
+         VALUES ($1, 'canonical_upsert', $2, jsonb_build_object('scope', $3::text, 'fact_key', $4::text, 'revision', $5::int))`,
+        [actorClient, row.id, row.scope, row.fact_key, row.revision],
+      );
+      await client.query('COMMIT');
+      return {
+        id: row.id,
+        scope: row.scope,
+        factKey: row.fact_key,
+        valueText: row.value_text,
+        valueJson: row.value_json ?? {},
+        status: row.status,
+        revision: row.revision,
+        alwaysInclude: row.always_include,
+        validFrom: row.valid_from.toISOString(),
+        validUntil: row.valid_until ? row.valid_until.toISOString() : null,
+        sourceMemoryId: row.source_memory_id,
+        updatedBy: row.updated_by,
+        createdAt: row.created_at.toISOString(),
+        updatedAt: row.updated_at.toISOString(),
+      };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async deleteCanonicalFact(scope: string, factKey: string, actorClient: string): Promise<boolean> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const updated = await client.query<{ id: string; revision: number }>(
+        `UPDATE canonical_facts SET status = 'superseded', valid_until = now(), updated_at = now()
+         WHERE scope = $1 AND fact_key = $2 AND status = 'confirmed' AND valid_until IS NULL
+         RETURNING id, revision`,
+        [scope, factKey],
+      );
+      const row = updated.rows[0];
+      if (!row) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+      await client.query(
+        `INSERT INTO memory_audit(actor_client, action, target_id, metadata)
+         VALUES ($1, 'canonical_delete', $2, jsonb_build_object('scope', $3::text, 'fact_key', $4::text, 'revision', $5::int))`,
+        [actorClient, row.id, scope, factKey, row.revision],
+      );
+      await client.query('COMMIT');
+      return true;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async authenticate(token: string): Promise<ConnectorIdentity | null> {

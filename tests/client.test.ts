@@ -149,6 +149,7 @@ describe('complete MCP tool schema mappings', () => {
       memory_forget: { id, confirm: true },
       document_search: { query: 'synthetic document' },
       document_forget: { id, confirm: true },
+      canonical_facts_get: { scope: 'personal', keys: ['identity.full_name'] },
     };
     const fetcher = vi.fn<typeof fetch>().mockImplementation(async (_input, init) => init?.method === 'DELETE'
       ? new Response(null, { status: 204 }) : new Response(JSON.stringify({ accepted: true }), { status: 200 }));
@@ -167,7 +168,7 @@ describe('complete MCP tool schema mappings', () => {
       expect(fetcher).toHaveBeenCalledTimes(beforeInvalid);
       expect(schemas.find((item) => item.name === tool.name)?.inputSchema.additionalProperties, tool.name).toBe(false);
     }
-    expect(fetcher).toHaveBeenCalledTimes(8);
+    expect(fetcher).toHaveBeenCalledTimes(9);
   });
 
   it('handles MCP ping, rejects invalid JSON-RPC versions, and never answers notifications', async () => {

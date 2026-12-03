@@ -1,8 +1,17 @@
 import { z } from 'zod';
 import { capturePreviewRequestSchema, contextSchema, documentSearchSchema, knowledgePackResolveSchema, searchSchema } from './contracts.js';
-import { knowledgePackWriteSchema, memoryCreateRequestSchema, memoryCorrectionSchema, memoryRecordSchema, memorySuppressionWriteSchema } from './memory/types.js';
+import {
+  canonicalFactKeySchema,
+  canonicalFactRecordSchema,
+  canonicalFactWriteSchema,
+  knowledgePackWriteSchema,
+  memoryCreateRequestSchema,
+  memoryCorrectionSchema,
+  memoryRecordSchema,
+  memorySuppressionWriteSchema,
+} from './memory/types.js';
 
-export const SAPIENS_CLIENT_VERSION = '0.1.0';
+export const SAPIENS_CLIENT_VERSION = '1.1.0';
 
 export type MutationOutcome = 'rejected' | 'unknown' | 'not_applicable';
 
@@ -45,7 +54,9 @@ const contextDocumentSchema = z.object({
   evidenceVersion: z.string(), selectionReason: z.literal('query_relevance'),
 }).strict();
 const contextResponseSchema = z.object({
-  purpose: z.string(), scope: z.string(), items: z.array(contextMemorySchema), documents: z.array(contextDocumentSchema),
+  purpose: z.string(), scope: z.string(),
+  canonicalFacts: z.array(canonicalFactRecordSchema).optional(),
+  items: z.array(contextMemorySchema), documents: z.array(contextDocumentSchema),
   sourceIds: z.array(z.string().uuid()), contextText: z.string(), timeSnapshot: z.string().datetime(),
   fallbackUsed: z.boolean(), recallMode: z.enum(['query', 'recent']),
   budget: z.object({ requestedTokens: z.number().int(), usedTokens: z.number().int(), tokenizer: z.string(), estimationMarginTokens: z.number().int() }).strict(),
@@ -80,6 +91,25 @@ const knowledgePackResolveResponseSchema = z.object({
   scopes: z.object({ memories: z.array(z.string()), documents: z.array(z.string()) }).strict(),
   items: z.array(contextMemorySchema), documents: z.array(contextDocumentSchema), sourceIds: z.array(z.string().uuid()),
   citationIds: z.array(z.string().uuid()), omittedCounts: z.object({ memories: z.number().int().nonnegative(), documents: z.number().int().nonnegative() }).strict(),
+}).strict();
+
+const canonicalFactsResponseSchema = z.object({
+  scope: z.string(),
+  groundingPolicy: z.literal('strict_verbatim'),
+  facts: z.record(z.string(), z.object({
+    value: z.string(),
+    valueJson: z.record(z.string(), z.unknown()),
+    revision: z.number().int().positive(),
+    validFrom: z.string().datetime(),
+    alwaysInclude: z.boolean(),
+    verified: z.literal(true),
+  }).strict()),
+  items: z.array(canonicalFactRecordSchema),
+  missingKeys: z.array(z.string()),
+  timeSnapshot: z.string().datetime(),
+}).strict();
+const canonicalFactUpsertResponseSchema = z.object({
+  fact: canonicalFactRecordSchema,
 }).strict();
 
 function isMutation(method: string): boolean {
@@ -258,6 +288,25 @@ export class SapiensClient {
   revokeMemorySuppression(id: string, scope: string): Promise<z.infer<typeof memorySuppressionRuleSchema>> {
     if (!z.string().uuid().safeParse(id).success || !scope.trim() || scope.length > 240) throw new Error('invalid_suppression_target');
     return this.validated('DELETE', `/v1/memory-suppressions/${encodeURIComponent(id)}?${new URLSearchParams({ scope })}`, memorySuppressionRuleSchema);
+  }
+
+  getCanonicalFacts(options: { scope?: string; keys?: string[]; alwaysIncludeOnly?: boolean } = {}): Promise<z.infer<typeof canonicalFactsResponseSchema>> {
+    const scope = (options.scope ?? 'personal').trim() || 'personal';
+    const params = new URLSearchParams({ scope });
+    if (options.keys?.length) {
+      for (const key of options.keys) canonicalFactKeySchema.parse(key);
+      params.set('keys', options.keys.join(','));
+    }
+    if (options.alwaysIncludeOnly !== undefined) {
+      params.set('alwaysIncludeOnly', String(options.alwaysIncludeOnly));
+    }
+    return this.validated('GET', `/v1/facts/canonical?${params}`, canonicalFactsResponseSchema, undefined, undefined, { readOnly: true });
+  }
+
+  setCanonicalFact(factKey: string, input: z.input<typeof canonicalFactWriteSchema>): Promise<z.infer<typeof canonicalFactUpsertResponseSchema>> {
+    const key = canonicalFactKeySchema.parse(factKey);
+    const body = canonicalFactWriteSchema.parse(input);
+    return this.validated('PUT', `/v1/facts/canonical/${encodeURIComponent(key)}`, canonicalFactUpsertResponseSchema, body);
   }
 }
 

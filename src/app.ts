@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { buildAdminHtml } from './admin-ui.js';
 import { buildJobConsoleHtml } from './job-console-ui.js';
 import {
+  canonicalFactsQuerySchema,
   contextSchema,
   documentListCursorSchema,
   documentListQuerySchema,
@@ -37,6 +38,8 @@ import {
   inferencePolicyWriteSchema,
   memorySuppressionWriteSchema,
   knowledgePackWriteSchema,
+  canonicalFactKeySchema,
+  canonicalFactWriteSchema,
   MemoryPermissionDenied,
   MemoryRevisionConflict,
   scopeHorizonPolicySchema,
@@ -686,6 +689,10 @@ export function buildApp(options: AppOptions): FastifyInstance {
       evidenceVersion: `generation:${item.generation};sha256:${item.contentSha256}`,
       selectionReason: 'query_relevance' as const,
     }));
+    const canonicalFacts =
+      parsed.data.includeCanonical && options.repository.listCanonicalFacts
+        ? await options.repository.listCanonicalFacts(parsed.data.scope, { alwaysIncludeOnly: true })
+        : [];
     const contextTextParts = [`## Sapiens context (as of: ${timeSnapshot})`];
     const selectedMemoryIds = new Set<string>();
     const selectedChunkIds = new Set<string>();
@@ -693,6 +700,21 @@ export function buildApp(options: AppOptions): FastifyInstance {
     const formatMemory = (item: (typeof memoryCandidates)[number]) => `- [memory ${item.topic}; ${item.horizon}; ${item.selectionReason}; revision ${item.revision}; id ${item.id}] ${item.content}`;
     const formatDocument = (item: (typeof documentCandidates)[number]) => `- [document ${item.documentTitle}; document ${item.documentId}; chunk ${item.chunkId}; ordinal ${item.ordinal}; ${item.selectionReason}; ${item.evidenceVersion}; locator ${JSON.stringify(item.locator)}] ${item.textContent}`;
     let usedTokens = Buffer.byteLength(contextTextParts[0]!);
+    if (canonicalFacts.length > 0) {
+      const canonicalHeader = '## Canonical facts (verified, verbatim)';
+      const headerSize = Buffer.byteLength(`\n${canonicalHeader}`);
+      if (usedTokens + headerSize <= parsed.data.tokenBudget) {
+        contextTextParts.push(canonicalHeader);
+        usedTokens += headerSize;
+        for (const fact of canonicalFacts) {
+          const line = `- [canonical ${fact.factKey}; revision ${fact.revision}] ${fact.valueText}`;
+          const size = Buffer.byteLength(`\n${line}`);
+          if (usedTokens + size > parsed.data.tokenBudget) break;
+          contextTextParts.push(line);
+          usedTokens += size;
+        }
+      }
+    }
     for (const item of memoryCandidates) {
       const line = formatMemory(item);
       const size = Buffer.byteLength(`\n${line}`);
@@ -713,6 +735,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     return reply.send({
       purpose: parsed.data.purpose,
       scope: parsed.data.scope,
+      ...(options.repository.listCanonicalFacts ? { canonicalFacts } : {}),
       items: memoryCandidates.filter((item) => selectedMemoryIds.has(item.id)),
       documents: documentCandidates.filter((item) => selectedChunkIds.has(item.chunkId)),
       sourceIds: memoryCandidates.filter((item) => selectedMemoryIds.has(item.id)).map((item) => item.id),
@@ -724,6 +747,91 @@ export function buildApp(options: AppOptions): FastifyInstance {
       candidateCounts: { memories: memoryCandidates.length, documents: documentCandidates.length },
       omittedCounts,
     });
+  });
+
+  app.get('/v1/facts/canonical', async (request, reply) => {
+    if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
+    const parsed = canonicalFactsQuerySchema.safeParse(request.query);
+    if (!parsed.success) return reply.code(400).send({ error: 'validation_failed', details: parsed.error.issues });
+    if (!request.sapiensIdentity.scopes.includes(`memory:read:${parsed.data.scope}`)) {
+      return reply.code(403).send({ error: 'forbidden_scope' });
+    }
+    if (!options.repository.listCanonicalFacts) {
+      return reply.code(503).send({ error: 'canonical_facts_unavailable' });
+    }
+    let keys: string[] | undefined;
+    if (parsed.data.keys) {
+      const rawKeys = [...new Set(parsed.data.keys.split(',').map((k) => k.trim()).filter(Boolean))];
+      for (const k of rawKeys) {
+        if (!canonicalFactKeySchema.safeParse(k).success) {
+          return reply.code(400).send({ error: 'validation_failed', details: [{ message: `Invalid factKey: ${k}` }] });
+        }
+      }
+      keys = rawKeys;
+    }
+    const items = await options.repository.listCanonicalFacts(parsed.data.scope, {
+      ...(keys ? { keys } : {}),
+      ...(parsed.data.alwaysIncludeOnly !== undefined ? { alwaysIncludeOnly: parsed.data.alwaysIncludeOnly } : {}),
+    });
+    const facts: Record<string, {
+      value: string;
+      valueJson: Record<string, unknown>;
+      revision: number;
+      validFrom: string;
+      alwaysInclude: boolean;
+      verified: true;
+    }> = {};
+    for (const item of items) {
+      facts[item.factKey] = {
+        value: item.valueText,
+        valueJson: item.valueJson,
+        revision: item.revision,
+        validFrom: item.validFrom,
+        alwaysInclude: item.alwaysInclude,
+        verified: true,
+      };
+    }
+    const missingKeys = (keys ?? []).filter((k) => !(k in facts));
+    return reply.send({
+      scope: parsed.data.scope,
+      groundingPolicy: 'strict_verbatim',
+      facts,
+      items,
+      missingKeys,
+      timeSnapshot: new Date().toISOString(),
+    });
+  });
+
+  app.put<{ Params: { factKey: string } }>('/v1/facts/canonical/:factKey', async (request, reply) => {
+    if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
+    const parsedKey = canonicalFactKeySchema.safeParse(request.params.factKey);
+    if (!parsedKey.success) return reply.code(400).send({ error: 'validation_failed', details: parsedKey.error.issues });
+    const parsedBody = canonicalFactWriteSchema.safeParse(request.body);
+    if (!parsedBody.success) return reply.code(400).send({ error: 'validation_failed', details: parsedBody.error.issues });
+    if (!request.sapiensIdentity.scopes.includes(`memory:approve:${parsedBody.data.scope}`)) {
+      return reply.code(403).send({ error: 'forbidden_scope' });
+    }
+    if (!options.repository.upsertCanonicalFact) {
+      return reply.code(503).send({ error: 'canonical_facts_unavailable' });
+    }
+    const fact = await options.repository.upsertCanonicalFact(parsedKey.data, parsedBody.data, request.sapiensIdentity.client);
+    return reply.code(200).send({ fact });
+  });
+
+  app.delete<{ Params: { factKey: string }; Querystring: { scope?: string } }>('/v1/facts/canonical/:factKey', async (request, reply) => {
+    if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
+    const parsedKey = canonicalFactKeySchema.safeParse(request.params.factKey);
+    if (!parsedKey.success) return reply.code(400).send({ error: 'validation_failed', details: parsedKey.error.issues });
+    const scope = (request.query?.scope ?? 'personal').trim() || 'personal';
+    if (!request.sapiensIdentity.scopes.includes(`memory:delete:${scope}`)) {
+      return reply.code(403).send({ error: 'forbidden_scope' });
+    }
+    if (!options.repository.deleteCanonicalFact) {
+      return reply.code(503).send({ error: 'canonical_facts_unavailable' });
+    }
+    const deleted = await options.repository.deleteCanonicalFact(scope, parsedKey.data, request.sapiensIdentity.client);
+    if (!deleted) return reply.code(404).send({ error: 'not_found' });
+    return reply.code(204).send();
   });
 
   const canManageKnowledgePack = (identity: ConnectorIdentity, pack: Pick<KnowledgePackDefinition, 'memoryScopes' | 'documentScopes'>) =>

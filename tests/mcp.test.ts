@@ -41,6 +41,7 @@ describe('Sapiens MCP server', () => {
       'memory_forget',
       'document_search',
       'document_forget',
+      'canonical_facts_get',
     ]);
     const proposeTool = listed.find((t) => t.name === 'memory_propose');
     expect((proposeTool?.inputSchema.properties as Record<string, unknown>).content).toBeDefined();
@@ -70,5 +71,45 @@ describe('Sapiens MCP server', () => {
     }, tools);
     expect((unconfirmedForget?.result as { isError?: boolean }).isError).toBe(true);
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports canonical_facts_get tool and sapiens://profile/personal MCP resource', async () => {
+    const canonicalPayload = {
+      scope: 'personal',
+      groundingPolicy: 'strict_verbatim',
+      facts: {
+        'identity.full_name': { value: 'Gianluca', valueJson: {}, revision: 1, validFrom: '2026-12-03T00:00:00.000Z', alwaysInclude: true, verified: true },
+      },
+      items: [],
+      missingKeys: ['identity.timezone'],
+      timeSnapshot: '2026-12-03T00:00:00.000Z',
+    };
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () =>
+      new Response(JSON.stringify(canonicalPayload), { status: 200 }),
+    );
+    const client = new SapiensApiClient({ baseUrl: 'http://127.0.0.1:8787', token: 'tok', fetcher });
+    const tools = createMcpTools(client);
+
+    const resourcesList = await handleMcpRequest({ jsonrpc: '2.0', id: 10, method: 'resources/list' }, tools, client);
+    expect((resourcesList?.result as { resources: Array<{ uri: string }> }).resources[0]?.uri).toBe('sapiens://profile/personal');
+
+    const resourceRead = await handleMcpRequest({
+      jsonrpc: '2.0',
+      id: 11,
+      method: 'resources/read',
+      params: { uri: 'sapiens://profile/personal' },
+    }, tools, client);
+    const readText = (resourceRead?.result as { contents: Array<{ text: string }> }).contents[0]?.text;
+    expect(readText).toContain('Gianluca');
+    expect(readText).toContain('identity.timezone');
+
+    const toolCall = await handleMcpRequest({
+      jsonrpc: '2.0',
+      id: 12,
+      method: 'tools/call',
+      params: { name: 'canonical_facts_get', arguments: { scope: 'personal', keys: ['identity.full_name', 'identity.timezone'] } },
+    }, tools, client);
+    expect((toolCall?.result as { isError?: boolean }).isError).toBeUndefined();
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });

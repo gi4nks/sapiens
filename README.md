@@ -10,6 +10,7 @@ Sapiens is a self-hosted service that stores and serves personal memory (prefere
 
 - **Versioned HTTP API (`/v1`) + OpenAPI 3.0.3**: Fastify, TypeScript ESM, runtime Zod validation (`/openapi.json`, `/live`, `/ready`).
 - **Three memory horizons**: `short` (session), `medium` (active projects), `long` (durable facts and preferences) with temporal validity, revision history, and an audit trail.
+- **Deterministic canonical facts**: key-value identity & core facts (`canonical_facts`, `GET/PUT/DELETE /v1/facts/canonical`) with `UNIQUE (scope, fact_key)` active constraint, automatic always-on injection in `/v1/context`, explicit `missingKeys`, MCP tool `canonical_facts_get`, and MCP Resource `sapiens://profile/personal`.
 - **Human-in-the-loop**: every memory starts as `proposed` and becomes searchable only after confirmation (`confirmed`).
 - **Least privilege**: per-client scoped Bearer grants (stored as SHA-256 hashes) + deterministic credential filtering (`containsCredential`).
 - **Document ingestion & hybrid search**: PDF/DOCX/EPUB/Markdown/text upload, leased worker extraction, optional local OCR, and FTS + `pgvector` retrieval.

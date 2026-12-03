@@ -699,7 +699,7 @@ describe.skipIf(!databaseUrl)('real isolated PostgreSQL 17 + pgvector acceptance
       encoding: 'utf8', env: { PATH: process.env.PATH, NODE_ENV: 'test' },
     });
     const result = JSON.parse(output);
-    expect(result).toMatchObject({ configValid: true, schema: { ready: true, requiredVersion: '022_memory-feedback-delete-cascade.sql', missing: [] },
+    expect(result).toMatchObject({ configValid: true, schema: { ready: true, requiredVersion: '023_canonical-facts.sql', missing: [] },
       optionalDependencies: { inference: { configured: false, ready: null }, embedding: { configured: false, ready: null } } });
     expect(output).toContain('credentials');
     expect(output).not.toContain('sapiens_test@');
@@ -740,7 +740,7 @@ describe.skipIf(!databaseUrl)('real isolated PostgreSQL 17 + pgvector acceptance
     const queued = await repository.enqueueEmbeddingBackfill!([scope]);
     await admin.query("DELETE FROM schema_migrations WHERE name='020_knowledge-packs.sql'");
     try {
-      expect(await repository.getSchemaStatus!()).toMatchObject({ ready: false, requiredVersion: '022_memory-feedback-delete-cascade.sql' });
+      expect(await repository.getSchemaStatus!()).toMatchObject({ ready: false, requiredVersion: '023_canonical-facts.sql' });
       expect(await processNextJob({ repository, blobStore: store })).toBe(false);
       expect((await admin.query('SELECT status FROM jobs WHERE id=$1', [queued.id])).rows[0]?.status).toBe('pending');
     } finally {

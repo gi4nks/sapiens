@@ -14,13 +14,13 @@ Each token is associated with a `client` and a list of per-scope capabilities:
 
 | Capability | Authorized Operations |
 |---|---|
-| `memory:read:<scope>` | `GET /v1/memories`, `GET /v1/memories/{id}`, `GET /v1/memories/{id}/versions`, `GET /v1/stats`, `POST /v1/memories/search`, `POST /v1/context` |
+| `memory:read:<scope>` | `GET /v1/memories`, `GET /v1/memories/{id}`, `GET /v1/memories/{id}/versions`, `GET /v1/stats`, `GET /v1/facts/canonical`, `POST /v1/memories/search`, `POST /v1/context` |
 | `memory:write:<scope>` | `POST /v1/memories`, `PATCH /v1/memories/{id}` |
 | `memory:infer:<scope>` | `POST /v1/memories/extract` |
-| `memory:approve:<scope>` | `POST /v1/memories/{id}/confirm`, `POST /v1/memories/{id}/reject`, `POST /v1/maintenance/expire`, `POST /v1/maintenance/reindex` |
+| `memory:approve:<scope>` | `POST /v1/memories/{id}/confirm`, `POST /v1/memories/{id}/reject`, `PUT /v1/facts/canonical/{factKey}`, `POST /v1/maintenance/expire`, `POST /v1/maintenance/reindex` |
 | `memory:approve:<scope>` + `document:manage:<scope>` | Pack management: `PUT/DELETE /v1/knowledge-packs` for all configured scopes |
 | `memory:read:<scope>` + `document:read:<scope>` | `POST /v1/knowledge-packs/{id}/resolve`, only with grants for every scope in the pack |
-| `memory:delete:<scope>` | `DELETE /v1/memories/{id}` |
+| `memory:delete:<scope>` | `DELETE /v1/memories/{id}`, `DELETE /v1/facts/canonical/{factKey}` |
 | `memory:export:<scope>` | `GET /v1/export?scope=<scope>` |
 
 Creating a local connector:
