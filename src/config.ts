@@ -53,6 +53,12 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!values.DATABASE_URL && values.DATABASE_URL_FILE) {
     values.DATABASE_URL = readFileSync(values.DATABASE_URL_FILE, 'utf8').trim();
   }
+  if (!values.INFERENCE_BASE_URL && values.LLM_ENDPOINT) values.INFERENCE_BASE_URL = values.LLM_ENDPOINT;
+  if (!values.INFERENCE_API_TOKEN && values.LLM_API_KEY) values.INFERENCE_API_TOKEN = values.LLM_API_KEY;
+  if (!values.INFERENCE_MODEL && values.LLM_MODEL) values.INFERENCE_MODEL = values.LLM_MODEL;
+  if (!values.EMBEDDING_BASE_URL && values.LLM_EMBED_ENDPOINT) values.EMBEDDING_BASE_URL = values.LLM_EMBED_ENDPOINT;
+  if (!values.EMBEDDING_API_TOKEN && values.LLM_EMBED_API_KEY) values.EMBEDDING_API_TOKEN = values.LLM_EMBED_API_KEY;
+  if (!values.EMBEDDING_MODEL && values.LLM_EMBED_MODEL) values.EMBEDDING_MODEL = values.LLM_EMBED_MODEL;
   return configSchema.parse(values);
 }
 

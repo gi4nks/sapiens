@@ -15,7 +15,7 @@ Sapiens is a self-hosted service that stores and serves personal memory (prefere
 - **Least privilege**: per-client scoped Bearer grants (stored as SHA-256 hashes) + deterministic credential filtering (`containsCredential`).
 - **Document ingestion & hybrid search**: PDF/DOCX/EPUB/Markdown/text upload, leased worker extraction, optional local OCR, and FTS + `pgvector` retrieval.
 - **Multiple interfaces**: REST API, TypeScript SDK (`@gi4nks/sapiens/client`), CLI (`sapiens`), stdio MCP server (`npm run mcp`), Owner Admin UI (`/admin`, `/admin/jobs`), and portable owner export/import.
-- **Optional inference**: Ollama-compatible adapter (`INFERENCE_BASE_URL`, `EMBEDDING_BASE_URL`). If the AI provider is offline, CRUD, approvals, lexical search, and export remain operational.
+- **Optional inference**: Ollama-compatible adapter (`INFERENCE_BASE_URL`, `EMBEDDING_BASE_URL`, plus unified `LLM_ENDPOINT`/`LLM_MODEL`/`LLM_EMBED_MODEL`/`LLM_API_KEY` aliases aligned with `lens` and `ph`). If the AI provider is offline, CRUD, approvals, lexical search, and export remain operational.
 
 ---
 
