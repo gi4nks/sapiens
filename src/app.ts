@@ -1193,6 +1193,13 @@ export function buildApp(options: AppOptions): FastifyInstance {
       if (error instanceof Error && error.message === 'document_not_found') {
         return reply.code(404).send({ error: 'not_found' });
       }
+      if (error instanceof DocumentExtractionError) {
+        const status = error.code === 'document_too_large' ? 413 : error.code === 'unsupported_document_format' ? 415 : 400;
+        return reply.code(status).send({ error: error.code });
+      }
+      if (error instanceof Error && error.message === 'stale_document_generation') {
+        return reply.code(409).send({ error: 'stale_document_generation' });
+      }
       throw error;
     }
   });
