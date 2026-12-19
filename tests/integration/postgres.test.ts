@@ -354,7 +354,7 @@ describe.skipIf(!databaseUrl)('real isolated PostgreSQL 17 + pgvector acceptance
       send({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
       const listed = await readMessage();
       expect((listed.result as { tools: Array<{ name: string }> }).tools.map((tool) => tool.name)).toEqual([
-        'memory_search', 'memory_get', 'memory_propose', 'memory_context', 'memory_correct', 'memory_forget', 'document_search', 'document_forget',
+        'memory_search', 'memory_get', 'memory_propose', 'memory_context', 'memory_correct', 'memory_forget', 'document_search', 'document_forget', 'canonical_facts_get',
       ]);
       send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'memory_search', arguments: { query: 'MCP stdio fixture', scope } } });
       const recalled = await readMessage();
@@ -1014,10 +1014,14 @@ describe.skipIf(!databaseUrl)('real isolated PostgreSQL 17 + pgvector acceptance
     const queued = await repository.enqueueEmbeddingBackfill!([scope]);
     let calls = 0;
     const firstProvider = { provider: 'synthetic', model: 'resume-3d', embed: async (_input: string) => { calls++; if (calls === 3) throw new Error('provider_offline'); return [1,0,0]; } };
+    // Transient embed failures are skipped (recorded, never fatal) and the batch loop
+    // re-lists missing items, so the failing item is retried within the same run: the
+    // job drains both memory batches (101 items) and completes.
     await processNextJob({ repository, blobStore: store, embedding: firstProvider });
-    expect((await admin.query('SELECT status FROM jobs WHERE id=$1',[queued.id])).rows[0].status).toBe('pending');
-    expect(Number((await admin.query("SELECT count(*) FROM memory_items WHERE scope=$1 AND embedding_status='ready'",[scope])).rows[0].count)).toBe(1);
-    await admin.query('UPDATE jobs SET available_at=now() WHERE id=$1',[queued.id]);
+    expect((await admin.query('SELECT status FROM jobs WHERE id=$1',[queued.id])).rows[0].status).toBe('complete');
+    expect(Number((await admin.query("SELECT count(*) FROM memory_items WHERE scope=$1 AND embedding_status='ready'",[scope])).rows[0].count)).toBe(101);
+    const resumed = await repository.enqueueEmbeddingBackfill!([scope]);
+    expect(resumed).toMatchObject({ id: queued.id, status: 'pending', attempts: 0 });
     const retryProvider = { provider: 'synthetic', model: 'resume-3d', embed: async () => [0,1,0] };
     await processNextJob({ repository, blobStore: store, embedding: retryProvider });
     expect((await admin.query('SELECT status FROM jobs WHERE id=$1',[queued.id])).rows[0].status).toBe('complete');

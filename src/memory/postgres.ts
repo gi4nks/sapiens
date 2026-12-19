@@ -483,7 +483,7 @@ export class PostgresMemoryRepository implements MemoryRepository {
   }
 
   async authenticate(token: string): Promise<ConnectorIdentity | null> {
-    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const tokenHash = createHash('sha256').update(token).digest();
     const result = await this.pool.query<{ client: string; scopes: string[] }>(
       `SELECT client,scopes FROM connector_grants
        WHERE token_hash = $1 AND revoked_at IS NULL
