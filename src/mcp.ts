@@ -1,4 +1,6 @@
 import { createInterface } from 'node:readline';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { SapiensClient, type SapiensClientOptions } from './client.js';
 import { contextSchema, documentSearchSchema, idSchema, searchSchema } from './contracts.js';
@@ -280,7 +282,7 @@ async function runStdioServer(): Promise<void> {
   }
 }
 
-const isEntrypoint = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/'));
+const isEntrypoint = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isEntrypoint) {
   await runStdioServer();
 }
