@@ -1,5 +1,7 @@
 import { embeddingEndpoint, embeddingToken, readConfig } from './config.js';
 import { createHash } from 'node:crypto';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { BlobStore } from './documents/blob-store.js';
 import { FileBlobStore } from './documents/blob-store.js';
 import { DocumentExtractionError, extractDocument } from './documents/extract.js';
@@ -257,7 +259,7 @@ export async function runWorkerLoop(): Promise<void> {
   }
 }
 
-const isEntrypoint = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/'));
+const isEntrypoint = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isEntrypoint) {
   await runWorkerLoop();
 }
