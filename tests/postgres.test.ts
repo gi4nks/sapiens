@@ -124,7 +124,7 @@ describe('PostgresMemoryRepository temporal validity', () => {
 
 describe('PostgresMemoryRepository authenticate', () => {
   const rawToken = 'sk-sapiens-secret-token';
-  const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+  const tokenHash = createHash('sha256').update(rawToken).digest();
 
   const withQuery = (repo: PostgresMemoryRepository, querySpy: ReturnType<typeof vi.fn>) => {
     (repo as unknown as { pool: { query: typeof querySpy; end: () => Promise<void> } }).pool = {
@@ -171,16 +171,16 @@ describe('PostgresMemoryRepository authenticate', () => {
 
   it('updates last_used_at only when NULL or older than 5 minutes, never on a recent hit', async () => {
     const repo = new PostgresMemoryRepository('postgres://localhost:5432/sapiens_test');
-    const seenHashes = new Set<string>();
+    const seenHashes = new Set<Buffer>();
     const querySpy = vi.fn(async (sql: string, params?: unknown[]) => {
       if (sql.includes('SELECT client,scopes FROM connector_grants')) {
-        const hash = params?.[0] as string;
+        const hash = params?.[0] as Buffer;
         seenHashes.add(hash);
         return { rows: [{ client: 'watson', scopes: ['personal'] }] };
       }
       if (sql.includes('SET last_used_at=now()')) {
         expect(sql).toContain("last_used_at IS NULL OR last_used_at < now() - interval '5 minutes'");
-        expect(seenHashes.has(params?.[0] as string)).toBe(true);
+        expect(seenHashes.has(params?.[0] as Buffer)).toBe(true);
         return { rows: [] };
       }
       return { rows: [] };
