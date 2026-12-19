@@ -49,6 +49,10 @@ import type {
   SearchEmbedding,
 } from './types.js';
 
+export function escapeIlikeTerm(term: string): string {
+  return term.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
 type DbRow = {
   id: string; content: string; kind: MemoryRecord['kind']; horizon: MemoryRecord['horizon'];
   topic: string; confidence: number; scope: string; source_type: MemoryRecord['source']['type'];
@@ -983,6 +987,7 @@ export class PostgresMemoryRepository implements MemoryRepository {
   async search(query: string, limit: number, scopes: string[], embedding?: SearchEmbedding): Promise<MemoryRecord[]> {
     if (embedding) {
       const literal = `[${embedding.vector.join(',')}]`;
+      const term = escapeIlikeTerm(query);
       const result = await this.pool.query<DbRow>(
         `SELECT ${columns} FROM memory_items m
          JOIN memory_sources s ON s.memory_id = m.id
@@ -991,19 +996,20 @@ export class PostgresMemoryRepository implements MemoryRepository {
            AND (m.valid_until IS NULL OR m.valid_until > now())
            AND (
              m.search_vector @@ websearch_to_tsquery('simple', $1)
-             OR m.content ILIKE '%' || $1 || '%'
+             OR m.content ILIKE '%' || $1 || '%' ESCAPE '\\'
              OR (m.embedding_profile_id = $5 AND m.embedding IS NOT NULL AND m.embedding_status='ready' AND m.embedding_revision=m.revision AND m.embedding_input_sha256=encode(digest(m.topic || ': ' || m.content,'sha256'),'hex') AND ($6::text IS NULL OR m.embedding_model_fingerprint=$6) AND 1.0-(m.embedding <=> $4::vector) >= $7)
            )
          ORDER BY (
-           0.4 * LEAST(1.0, ts_rank(m.search_vector, websearch_to_tsquery('simple', $1)) + CASE WHEN m.content ILIKE '%' || $1 || '%' THEN 0.25 ELSE 0 END)
+           0.4 * LEAST(1.0, ts_rank(m.search_vector, websearch_to_tsquery('simple', $1)) + CASE WHEN m.content ILIKE '%' || $1 || '%' ESCAPE '\\' THEN 0.25 ELSE 0 END)
            + 0.6 * CASE WHEN m.embedding_profile_id = $5 AND m.embedding IS NOT NULL AND m.embedding_status='ready' AND m.embedding_revision=m.revision AND m.embedding_input_sha256=encode(digest(m.topic || ': ' || m.content,'sha256'),'hex') AND ($6::text IS NULL OR m.embedding_model_fingerprint=$6) AND 1.0-(m.embedding <=> $4::vector) >= $7 THEN GREATEST(0.0, 1.0 - (m.embedding <=> $4::vector)) ELSE 0.0 END
          ) DESC, m.created_at DESC
          LIMIT $2`,
-        [query, limit, scopes, literal, embedding.profileId, embedding.modelFingerprint ?? null, embedding.minSimilarity ?? 0.7],
+        [term, limit, scopes, literal, embedding.profileId, embedding.modelFingerprint ?? null, embedding.minSimilarity ?? 0.7],
       );
       return result.rows.map(toRecord);
     }
 
+    const term = escapeIlikeTerm(query);
     const result = await this.pool.query<DbRow>(
       `SELECT ${columns} FROM memory_items m
        JOIN memory_sources s ON s.memory_id = m.id
@@ -1011,9 +1017,9 @@ export class PostgresMemoryRepository implements MemoryRepository {
          AND m.valid_from <= now()
          AND (m.valid_until IS NULL OR m.valid_until > now())
          AND (m.search_vector @@ websearch_to_tsquery('simple', $1)
-              OR m.content ILIKE '%' || $1 || '%')
+              OR m.content ILIKE '%' || $1 || '%' ESCAPE '\\')
        ORDER BY ts_rank(m.search_vector, websearch_to_tsquery('simple', $1)) DESC, m.created_at DESC
-       LIMIT $2`, [query, limit, scopes],
+       LIMIT $2`, [term, limit, scopes],
     );
     return result.rows.map(toRecord);
   }
