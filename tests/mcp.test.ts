@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { createMcpTools, handleMcpRequest, SapiensApiClient } from '../src/mcp.js';
+import { createMcpTools, handleMcpRequest, serverVersion, SapiensApiClient } from '../src/mcp.js';
+
+const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
 
 describe('Sapiens MCP server', () => {
   it('requires the observed correction revision and forwards conflicts without refreshing or retrying', async () => {
@@ -45,6 +48,13 @@ describe('Sapiens MCP server', () => {
     ]);
     const proposeTool = listed.find((t) => t.name === 'memory_propose');
     expect((proposeTool?.inputSchema.properties as Record<string, unknown>).content).toBeDefined();
+  });
+
+  it('reports serverInfo.version derived from package.json', async () => {
+    const tools = createMcpTools(new SapiensApiClient({ baseUrl: 'http://127.0.0.1:8787', token: 'tok' }));
+    const init = await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'initialize' }, tools);
+    expect((init?.result as { serverInfo: { version: string } }).serverInfo.version).toBe(packageJson.version);
+    expect(serverVersion).toBe(packageJson.version);
   });
 
   it('forwards tool calls to the Sapiens REST API and enforces forget confirmation', async () => {
