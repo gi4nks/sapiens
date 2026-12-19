@@ -72,6 +72,10 @@ export const capturePreviewRequestSchema = z.object({
 }).strict();
 export const memorySuppressionListQuerySchema = z.object({ scope: z.string().trim().min(1).max(240) }).strict();
 
+export const feedbackListQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+}).strict();
+
 export const documentCreateSchema = z.object({
   title: z.string().trim().min(1).max(300),
   mimeType: z.enum(['text/plain', 'text/markdown', 'application/json']).default('text/plain'),

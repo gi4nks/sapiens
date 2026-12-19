@@ -205,6 +205,28 @@ describe('Sapiens API vertical slice', () => {
     expect(invalid.statusCode).toBe(400);
   });
 
+  it('validates GET /v1/memory-feedback limit via feedbackListQuerySchema', async () => {
+    const repo = createRepository();
+    let requestedLimit: number | undefined;
+    repo.listFeedback = async (_scopes, limit) => { requestedLimit = limit; return []; };
+    const app = appFor(repo);
+    const headers = { authorization: `Bearer ${token}` };
+    const ok = await app.inject({ method: 'GET', url: '/v1/memory-feedback', headers });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toEqual({ items: [] });
+    expect(requestedLimit).toBe(50);
+    const bounded = await app.inject({ method: 'GET', url: '/v1/memory-feedback?limit=7', headers });
+    expect(bounded.statusCode).toBe(200);
+    expect(requestedLimit).toBe(7);
+    const outOfRange = await app.inject({ method: 'GET', url: '/v1/memory-feedback?limit=0', headers });
+    expect(outOfRange.statusCode).toBe(400);
+    expect(outOfRange.json()).toEqual({ error: 'validation_failed' });
+    const tooBig = await app.inject({ method: 'GET', url: '/v1/memory-feedback?limit=101', headers });
+    expect(tooBig.statusCode).toBe(400);
+    const notAnInt = await app.inject({ method: 'GET', url: '/v1/memory-feedback?limit=abc', headers });
+    expect(notAnInt.statusCode).toBe(400);
+  });
+
   it('updates review reminders under an observed revision without changing memory validity', async () => {
     const repo = createRepository();
     const app = appFor(repo);
