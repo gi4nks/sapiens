@@ -18,6 +18,7 @@ import {
   exportSchema,
   extractionRequestSchema,
   memorySuppressionListQuerySchema,
+  feedbackListQuerySchema,
   idSchema,
   listMemoriesQuerySchema,
   searchSchema,
@@ -1011,10 +1012,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
 
   app.get<{ Querystring: { limit?: string } }>('/v1/memory-feedback', async (request, reply) => {
     if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
+    const query = feedbackListQuerySchema.safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ error: 'validation_failed' });
     const scopes = request.sapiensIdentity.scopes.filter((scope) => scope.startsWith('memory:read:')).map((scope) => scope.slice('memory:read:'.length));
     if (!scopes.length) return reply.code(403).send({ error: 'forbidden_scope' });
-    const limit = Number(request.query.limit ?? 50);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100) return reply.code(400).send({ error: 'validation_failed' });
+    const limit = query.data.limit;
     if (!options.repository.listFeedback) return reply.code(503).send({ error: 'feedback_storage_unavailable' });
     return reply.send({ items: await options.repository.listFeedback(scopes, limit) });
   });
