@@ -697,6 +697,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     const selectedMemoryIds = new Set<string>();
     const selectedChunkIds = new Set<string>();
     const omittedCounts = { memories: 0, documents: 0 };
+    const includedCanonicalFacts: typeof canonicalFacts = [];
     const formatMemory = (item: (typeof memoryCandidates)[number]) => `- [memory ${item.topic}; ${item.horizon}; ${item.selectionReason}; revision ${item.revision}; id ${item.id}] ${item.content}`;
     const formatDocument = (item: (typeof documentCandidates)[number]) => `- [document ${item.documentTitle}; document ${item.documentId}; chunk ${item.chunkId}; ordinal ${item.ordinal}; ${item.selectionReason}; ${item.evidenceVersion}; locator ${JSON.stringify(item.locator)}] ${item.textContent}`;
     let usedTokens = Buffer.byteLength(contextTextParts[0]!);
@@ -712,6 +713,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
           if (usedTokens + size > parsed.data.tokenBudget) break;
           contextTextParts.push(line);
           usedTokens += size;
+          includedCanonicalFacts.push(fact);
         }
       }
     }
@@ -735,7 +737,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
     return reply.send({
       purpose: parsed.data.purpose,
       scope: parsed.data.scope,
-      ...(options.repository.listCanonicalFacts ? { canonicalFacts } : {}),
+      ...(options.repository.listCanonicalFacts ? { canonicalFacts: includedCanonicalFacts } : {}),
       items: memoryCandidates.filter((item) => selectedMemoryIds.has(item.id)),
       documents: documentCandidates.filter((item) => selectedChunkIds.has(item.chunkId)),
       sourceIds: memoryCandidates.filter((item) => selectedMemoryIds.has(item.id)).map((item) => item.id),
