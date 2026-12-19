@@ -1,0 +1,37 @@
+project = "sapiens"
+workflow = "local"
+profile = "local-fast"
+pinned_skills = []
+
+[verify]
+
+[git]
+remote = "origin"
+branch = "main"
+auto_branch = true
+branch_prefix = "flow/"
+auto_commit_step = true
+step_no_verify = true
+merge_strategy = "no-ff"
+
+[deploy]
+
+[complete]
+steps = [
+    "verify",
+    "archive",
+    "commit",
+    "merge",
+    "push",
+    "deploy",
+    "health",
+]
+
+[context]
+file = "CONTEXT.md"
+adr_dir = "docs/adr"
+max_lines = 100
+max_tokens = 2000
+max_rule_tokens = 400
+
+[context.rules]
