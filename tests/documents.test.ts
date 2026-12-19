@@ -4,6 +4,12 @@ import type { BlobStore } from '../src/documents/blob-store.js';
 import { chunkDocumentText } from '../src/documents/chunker.js';
 import type { DocumentRecord, JobRecord, MemoryRecord, MemoryRepository } from '../src/memory/types.js';
 import { ingestDocument, processNextJob } from '../src/worker.js';
+import { DocumentExtractionError } from '../src/documents/extract.js';
+
+vi.mock('../src/worker.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/worker.js')>();
+  return { ...actual, ingestDocument: vi.fn(actual.ingestDocument) };
+});
 
 const token = 'test-token-that-is-long-enough-for-this-suite';
 const identity = {
@@ -223,6 +229,55 @@ describe('document ingestion and async jobs worker', () => {
     expect(deleted.json()).toMatchObject({ targetKind: 'document', currentStore: 'pending', original: 'pending' });
     expect(await processNextJob({ repository, blobStore: blobs })).toBe(true);
     expect(await blobs.get(originalBlobKey)).toBeNull();
+    await app.close();
+  });
+});
+
+describe('ingest endpoint error mapping', () => {
+  const repository = {
+    async authenticate(val) { return val === token ? identity : null; },
+    async getDocument() { return { id: 'doc-1', title: 't', mimeType: 'text/plain', contentSha256: 'hash', blobKey: 'blob', scope: 'personal', status: 'pending', createdAt: new Date().toISOString(), generation: 1 }; },
+    async replaceDocumentChunks() { return true; },
+    async isInferenceAllowed() { return false; },
+  } as unknown as MemoryRepository;
+
+  async function buildIngestApp() {
+    return buildApp({ repository, blobStore: createInMemoryBlobStore() });
+  }
+
+  it('maps document_too_large extraction errors to 413', async () => {
+    vi.mocked(ingestDocument).mockRejectedValueOnce(new DocumentExtractionError('document_too_large'));
+    const app = await buildIngestApp();
+    const response = await app.inject({ method: 'POST', url: '/v1/documents/55555555-5555-4555-8555-555555555555/ingest', headers: { authorization: `Bearer ${token}` } });
+    expect(response.statusCode).toBe(413);
+    expect(response.json()).toEqual({ error: 'document_too_large' });
+    await app.close();
+  });
+
+  it('maps unsupported_document_format extraction errors to 415', async () => {
+    vi.mocked(ingestDocument).mockRejectedValueOnce(new DocumentExtractionError('unsupported_document_format'));
+    const app = await buildIngestApp();
+    const response = await app.inject({ method: 'POST', url: '/v1/documents/55555555-5555-4555-8555-555555555555/ingest', headers: { authorization: `Bearer ${token}` } });
+    expect(response.statusCode).toBe(415);
+    expect(response.json()).toEqual({ error: 'unsupported_document_format' });
+    await app.close();
+  });
+
+  it('maps other extraction errors to 400', async () => {
+    vi.mocked(ingestDocument).mockRejectedValueOnce(new DocumentExtractionError('malformed_document'));
+    const app = await buildIngestApp();
+    const response = await app.inject({ method: 'POST', url: '/v1/documents/55555555-5555-4555-8555-555555555555/ingest', headers: { authorization: `Bearer ${token}` } });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: 'malformed_document' });
+    await app.close();
+  });
+
+  it('maps stale_document_generation to 409', async () => {
+    vi.mocked(ingestDocument).mockRejectedValueOnce(new Error('stale_document_generation'));
+    const app = await buildIngestApp();
+    const response = await app.inject({ method: 'POST', url: '/v1/documents/55555555-5555-4555-8555-555555555555/ingest', headers: { authorization: `Bearer ${token}` } });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: 'stale_document_generation' });
     await app.close();
   });
 });
