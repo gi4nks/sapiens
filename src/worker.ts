@@ -138,52 +138,69 @@ export async function processNextJob(deps: WorkerDeps): Promise<boolean> {
       if (!deps.embedding || !deps.repository.ensureEmbeddingProfile || !deps.repository.listMemoriesMissingEmbedding || !deps.repository.setMemoryEmbedding || !deps.repository.listChunksMissingEmbedding || !deps.repository.setChunkEmbedding) throw new Error('embedding_unavailable');
       const scopes = Array.isArray(job.payload.scopes) ? job.payload.scopes.filter((scope): scope is string => typeof scope === 'string') : [];
       if (!scopes.length) throw new Error('invalid_payload');
-      const inferenceScopes = deps.repository.isInferenceAllowed
-        ? await Promise.all(scopes.map(async (scope) => ({ scope, allowed: await deps.repository.isInferenceAllowed!(scope) })))
-          .then((items) => items.filter((item) => item.allowed).map((item) => item.scope))
-        : scopes;
+      const filterAllowedScopes = async (): Promise<string[]> => {
+        if (!deps.repository.isInferenceAllowed) return scopes;
+        const checked = await Promise.all(scopes.map(async (scope) => ({ scope, allowed: await deps.repository.isInferenceAllowed!(scope) })));
+        return checked.filter((item) => item.allowed).map((item) => item.scope);
+      };
+      let inferenceScopes = await filterAllowedScopes();
       if (!inferenceScopes.length) {
         await deps.repository.completeJob(job.id, job.leaseToken);
         return true;
       }
-      const probe = await deps.embedding.embed('sapiens');
-      const profileId = await deps.repository.ensureEmbeddingProfile(deps.embedding.provider, deps.embedding.model, probe.length);
+      let embedFailures = 0;
+      const recordEmbedFailure = async () => {
+        embedFailures += 1;
+        if (job.leaseToken && deps.repository.updateJobProgress) {
+          try { await deps.repository.updateJobProgress(job.id, job.leaseToken, 'embedding', 99); } catch { /* best effort */ }
+        }
+      };
+      let probeLength: number;
+      try {
+        probeLength = (await deps.embedding.embed('sapiens')).length;
+      } catch {
+        // A transient provider failure at probe time skips the whole backfill run but never fails the job.
+        await recordEmbedFailure();
+        await deps.repository.completeJob(job.id, job.leaseToken);
+        return true;
+      }
+      const profileId = await deps.repository.ensureEmbeddingProfile(deps.embedding.provider, deps.embedding.model, probeLength);
       const fingerprint = deps.embedding.fingerprint
         ? await deps.embedding.fingerprint()
         : createHash('sha256').update(`${deps.embedding.provider}:${deps.embedding.model}`).digest('hex');
       for (;;) {
         if (leaseLost) throw new Error('job_lease_lost');
-        if (deps.repository.isInferenceAllowed) {
-          const stillAllowed = await Promise.all(inferenceScopes.map((scope) => deps.repository.isInferenceAllowed!(scope)));
-          if (stillAllowed.some((allowed) => !allowed)) { await deps.repository.completeJob(job.id, job.leaseToken); return true; }
-        }
+        inferenceScopes = await filterAllowedScopes();
+        if (!inferenceScopes.length) break;
         const batch = await deps.repository.listMemoriesMissingEmbedding(profileId, inferenceScopes, 100, fingerprint);
         if (!batch.length) break;
         for (const item of batch) {
           if (leaseLost) throw new Error('job_lease_lost');
-          if (deps.repository.isInferenceAllowed) {
-            const stillAllowed = await Promise.all(inferenceScopes.map((scope) => deps.repository.isInferenceAllowed!(scope)));
-            if (stillAllowed.some((allowed) => !allowed)) { await deps.repository.completeJob(job.id, job.leaseToken); return true; }
+          let vector: number[];
+          try {
+            vector = await deps.embedding.embed(`${item.topic}: ${item.content}`);
+          } catch {
+            await recordEmbedFailure();
+            continue;
           }
-          const vector = await deps.embedding.embed(`${item.topic}: ${item.content}`);
           await deps.repository.setMemoryEmbedding(item.id, profileId, vector, { revision: item.revision, inputSha256: item.inputSha256, modelFingerprint: fingerprint });
         }
       }
       for (;;) {
         if (leaseLost) throw new Error('job_lease_lost');
-        if (deps.repository.isInferenceAllowed) {
-          const stillAllowed = await Promise.all(inferenceScopes.map((scope) => deps.repository.isInferenceAllowed!(scope)));
-          if (stillAllowed.some((allowed) => !allowed)) { await deps.repository.completeJob(job.id, job.leaseToken); return true; }
-        }
+        inferenceScopes = await filterAllowedScopes();
+        if (!inferenceScopes.length) break;
         const batch = await deps.repository.listChunksMissingEmbedding(profileId, inferenceScopes, 500, fingerprint);
         if (!batch.length) break;
         for (const item of batch) {
           if (leaseLost) throw new Error('job_lease_lost');
-          if (deps.repository.isInferenceAllowed) {
-            const stillAllowed = await Promise.all(inferenceScopes.map((scope) => deps.repository.isInferenceAllowed!(scope)));
-            if (stillAllowed.some((allowed) => !allowed)) { await deps.repository.completeJob(job.id, job.leaseToken); return true; }
+          let vector: number[];
+          try {
+            vector = await deps.embedding.embed(item.textContent);
+          } catch {
+            await recordEmbedFailure();
+            continue;
           }
-          const vector = await deps.embedding.embed(item.textContent);
           await deps.repository.setChunkEmbedding(item.id, profileId, vector, { generation: item.generation, inputSha256: item.inputSha256, modelFingerprint: fingerprint });
         }
       }
