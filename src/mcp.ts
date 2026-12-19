@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -5,6 +6,11 @@ import { z } from 'zod';
 import { SapiensClient, type SapiensClientOptions } from './client.js';
 import { contextSchema, documentSearchSchema, idSchema, searchSchema } from './contracts.js';
 import { canonicalFactKeySchema, memoryCorrectionSchema, memoryCreateRequestSchema } from './memory/types.js';
+
+const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+
+/** Server version derived from package.json so MCP serverInfo never drifts. */
+export const serverVersion = packageJson.version;
 
 export interface McpToolDefinition {
   name: string;
@@ -151,7 +157,7 @@ export async function handleMcpRequest(
       result: {
         protocolVersion: '2024-11-05',
         capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: 'sapiens-mcp', version: '1.1.0' },
+        serverInfo: { name: 'sapiens-mcp', version: serverVersion },
       },
     };
   }
