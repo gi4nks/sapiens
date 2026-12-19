@@ -36,7 +36,7 @@ export function listConnectorScopeTemplates() {
 
 export function scopesFromConnectorTemplate(name: string, scope: string): string[] {
   const template = scopeTemplates[name as keyof typeof scopeTemplates];
-  if (!template || !/^[a-z0-9._:-]{1,240}$/i.test(scope)) throw new Error('invalid connector template or scope');
+  if (!template || !/^[a-z0-9._:-]{1,240}$/.test(scope)) throw new Error('invalid connector template or scope');
   const scopes = template.capabilities.map((capability) => `${capability}:${scope}`);
   parseConnectorScopes(scopes.join(','));
   return scopes;
