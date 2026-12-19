@@ -2,9 +2,43 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MemoryRepository } from '../src/memory/types.js';
 import { processNextJob } from '../src/worker.js';
 
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); vi.doUnmock('../src/memory/postgres.js'); vi.doUnmock('../src/config.js'); vi.doUnmock('../src/documents/blob-store.js'); vi.resetModules(); });
 
-describe('leased worker execution', () => {
+describe('worker repository construction', () => {
+  it('constructs the memory repository with the suppression hmac key', async () => {
+    vi.resetModules();
+    const repositoryCtor = vi.fn();
+    const close = vi.fn(async () => {});
+    const configMock = {
+      readConfig: () => ({
+        DATABASE_URL: 'postgres://test', SAPIENS_SUPPRESSION_HMAC_KEY: 'suppression-key',
+        SAPIENS_BLOB_DIR: '/tmp/blobs', EMBEDDING_MODEL: '', SAPIENS_CHANGE_FEED_RETENTION_DAYS: 7,
+        SAPIENS_MAX_DOCUMENT_BYTES: 1024, SAPIENS_MAX_DOCUMENT_PAGES: 1, SAPIENS_OCR_ENABLED: false,
+      }),
+      embeddingEndpoint: () => undefined,
+      embeddingToken: () => undefined,
+    };
+    vi.doMock('../src/config.js', () => configMock);
+    vi.doMock('../src/memory/postgres.js', () => ({
+      PostgresMemoryRepository: class {
+        constructor(...args: unknown[]) { repositoryCtor(...args); }
+        listScopesWithDueMemories = async () => [];
+        claimNextJob = async () => null;
+        close = close;
+      },
+    }));
+    vi.doMock('../src/documents/blob-store.js', () => ({ FileBlobStore: vi.fn() }));
+    const { runWorkerLoop } = await import('../src/worker.js');
+    const loop = runWorkerLoop();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    process.emit('SIGINT');
+    await loop;
+    expect(repositoryCtor).toHaveBeenCalledWith('postgres://test', 'suppression-key');
+    expect(close).toHaveBeenCalled();
+  });
+});
+
+describe('leased worker execution (processNextJob)', () => {
   it('does not claim a job until the required schema migration is present', async () => {
     const claim = vi.fn(async () => null);
     const repository = {

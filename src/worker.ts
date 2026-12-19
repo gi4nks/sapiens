@@ -202,9 +202,9 @@ export async function processNextJob(deps: WorkerDeps): Promise<boolean> {
   }
 }
 
-async function runWorkerLoop(): Promise<void> {
+export async function runWorkerLoop(): Promise<void> {
   const config = readConfig();
-  const repository = new PostgresMemoryRepository(config.DATABASE_URL);
+  const repository = new PostgresMemoryRepository(config.DATABASE_URL, config.SAPIENS_SUPPRESSION_HMAC_KEY);
   const blobStore = new FileBlobStore(config.SAPIENS_BLOB_DIR);
   const embeddingUrl = embeddingEndpoint(config);
   const embedding = embeddingUrl && config.EMBEDDING_MODEL
