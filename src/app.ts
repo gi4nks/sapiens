@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { buildAdminHtml } from './admin-ui.js';
 import { buildJobConsoleHtml } from './job-console-ui.js';
 import {
@@ -241,14 +241,33 @@ export function buildApp(options: AppOptions): FastifyInstance {
     }
   }
 
-  async function recall(query: string, limit: number, scopes: string[], client: string, mode: 'query' | 'recent', fallback: 'none' | 'recent') {
+  /** Central capability guard: sends 503 with the given error body when the
+   * repository does not implement the capability; returns a bound method otherwise. */
+  function requireCapability<K extends keyof MemoryRepository>(
+    reply: FastifyReply,
+    capability: K,
+    error: string,
+  ): NonNullable<MemoryRepository[K]> | undefined {
+    const method = options.repository[capability];
+    if (method == null) {
+      if (!reply.sent) reply.code(503).send({ error });
+      return undefined;
+    }
+    return (method as (...args: never[]) => unknown).bind(options.repository) as NonNullable<MemoryRepository[K]>;
+  }
+
+  async function recall(reply: FastifyReply, query: string, limit: number, scopes: string[], client: string, mode: 'query' | 'recent', fallback: 'none' | 'recent') {
     if (mode === 'recent') {
-      return { items: await options.repository.recent!(limit, scopes), fallbackUsed: false, recallMode: 'recent' as const };
+      const recent = requireCapability(reply, 'recent', 'recall_unavailable');
+      if (!recent) return undefined;
+      return { items: await recent(limit, scopes), fallbackUsed: false, recallMode: 'recent' as const };
     }
     const embedding = await embedQueryBestEffort(query, scopes, client);
     const items = await options.repository.search(query, limit, scopes, embedding);
     if (items.length === 0 && fallback === 'recent') {
-      return { items: await options.repository.recent!(limit, scopes), fallbackUsed: true, recallMode: 'recent' as const };
+      const recent = requireCapability(reply, 'recent', 'recall_unavailable');
+      if (!recent) return undefined;
+      return { items: await recent(limit, scopes), fallbackUsed: true, recallMode: 'recent' as const };
     }
     return { items, fallbackUsed: false, recallMode: 'query' as const };
   }
@@ -641,11 +660,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
     const parsed = searchSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'validation_failed', details: parsed.error.issues });
     if (parsed.data.scope && !allowedScopes.includes(parsed.data.scope)) return reply.code(403).send({ error: 'forbidden_scope' });
-    if ((parsed.data.mode === 'recent' || parsed.data.fallback === 'recent') && !options.repository.recent) {
-      return reply.code(503).send({ error: 'recall_unavailable' });
-    }
-    return reply.send(await recall(parsed.data.query, parsed.data.limit, parsed.data.scope ? [parsed.data.scope] : allowedScopes,
-      request.sapiensIdentity.client, parsed.data.mode, parsed.data.fallback));
+    if ((parsed.data.mode === 'recent' || parsed.data.fallback === 'recent') && !requireCapability(reply, 'recent', 'recall_unavailable')) return;
+    const result = await recall(reply, parsed.data.query, parsed.data.limit, parsed.data.scope ? [parsed.data.scope] : allowedScopes,
+      request.sapiensIdentity.client, parsed.data.mode, parsed.data.fallback);
+    if (result === undefined) return;
+    return reply.send(result);
   });
 
   app.post('/v1/context', async (request, reply) => {
@@ -655,8 +674,10 @@ export function buildApp(options: AppOptions): FastifyInstance {
     if (!request.sapiensIdentity.scopes.includes(`memory:read:${parsed.data.scope}`)) return reply.code(403).send({ error: 'forbidden_scope' });
     const documentScopes = request.sapiensIdentity.scopes.filter((scope) => scope.startsWith('document:read:')).map((scope) => scope.slice('document:read:'.length));
     if (parsed.data.includeDocuments && !documentScopes.includes(parsed.data.scope)) return reply.code(403).send({ error: 'forbidden_document_scope' });
-    if (parsed.data.fallback === 'recent' && !options.repository.recent) return reply.code(503).send({ error: 'recall_unavailable' });
-    if (parsed.data.includeDocuments && !options.repository.searchDocuments) return reply.code(503).send({ error: 'document_search_unavailable' });
+    const recentForFallback = parsed.data.fallback === 'recent' ? requireCapability(reply, 'recent', 'recall_unavailable') : undefined;
+    if (parsed.data.fallback === 'recent' && !recentForFallback) return;
+    const searchDocuments = parsed.data.includeDocuments ? requireCapability(reply, 'searchDocuments', 'document_search_unavailable') : undefined;
+    if (parsed.data.includeDocuments && !searchDocuments) return;
     const timeSnapshot = new Date().toISOString();
     const timeSnapshotMs = Date.parse(timeSnapshot);
     const embedding = await embedQueryBestEffort(parsed.data.query, [parsed.data.scope], request.sapiensIdentity.client);
@@ -666,16 +687,16 @@ export function buildApp(options: AppOptions): FastifyInstance {
         && (!item.validUntil || Date.parse(item.validUntil) > timeSnapshotMs));
     let fallbackUsed = false;
     let recallMode: 'query' | 'recent' = 'query';
-    if (!memoryItems.length && parsed.data.fallback === 'recent') {
-      memoryItems = (await options.repository.recent!(parsed.data.limit, [parsed.data.scope]))
+    if (!memoryItems.length && parsed.data.fallback === 'recent' && recentForFallback) {
+      memoryItems = (await recentForFallback(parsed.data.limit, [parsed.data.scope]))
         .filter((item) => item.scope === parsed.data.scope && item.status === 'confirmed'
           && Date.parse(item.validFrom) <= timeSnapshotMs
           && (!item.validUntil || Date.parse(item.validUntil) > timeSnapshotMs));
       fallbackUsed = true;
       recallMode = 'recent';
     }
-    const documentHits = parsed.data.includeDocuments
-      ? (await options.repository.searchDocuments!(parsed.data.query, parsed.data.documentLimit, [parsed.data.scope], embedding))
+    const documentHits = parsed.data.includeDocuments && searchDocuments
+      ? (await searchDocuments(parsed.data.query, parsed.data.documentLimit, [parsed.data.scope], embedding))
         .filter((item) => item.scope === parsed.data.scope)
       : [];
     const memoryCandidates = memoryItems.map((item) => ({
@@ -854,11 +875,13 @@ export function buildApp(options: AppOptions): FastifyInstance {
     if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
     const parsedId = idSchema.safeParse(request.params.id);
     if (!parsedId.success) return reply.code(400).send({ error: 'validation_failed' });
-    if (!options.repository.getKnowledgePack || !options.repository.deleteKnowledgePack) return reply.code(503).send({ error: 'knowledge_pack_unavailable' });
-    const pack = await options.repository.getKnowledgePack(parsedId.data);
+    const getKnowledgePack = requireCapability(reply, 'getKnowledgePack', 'knowledge_pack_unavailable');
+    const deleteKnowledgePack = requireCapability(reply, 'deleteKnowledgePack', 'knowledge_pack_unavailable');
+    if (!getKnowledgePack || !deleteKnowledgePack) return;
+    const pack = await getKnowledgePack(parsedId.data);
     if (!pack) return reply.code(404).send({ error: 'not_found' });
     if (!canManageKnowledgePack(request.sapiensIdentity, pack)) return reply.code(403).send({ error: 'forbidden_scope' });
-    return (await options.repository.deleteKnowledgePack(parsedId.data, request.sapiensIdentity.client))
+    return (await deleteKnowledgePack(parsedId.data, request.sapiensIdentity.client))
       ? reply.code(204).send() : reply.code(404).send({ error: 'not_found' });
   });
 
@@ -867,15 +890,19 @@ export function buildApp(options: AppOptions): FastifyInstance {
     const parsedId = idSchema.safeParse(request.params.id);
     const parsed = knowledgePackResolveSchema.safeParse(request.body);
     if (!parsedId.success || !parsed.success) return reply.code(400).send({ error: 'validation_failed', details: parsed.success ? undefined : parsed.error.issues });
-    if (!options.repository.getKnowledgePack) return reply.code(503).send({ error: 'knowledge_pack_unavailable' });
-    const pack = await options.repository.getKnowledgePack(parsedId.data);
+    const getKnowledgePack = requireCapability(reply, 'getKnowledgePack', 'knowledge_pack_unavailable');
+    if (!getKnowledgePack) return;
+    const pack = await getKnowledgePack(parsedId.data);
     if (!pack) return reply.code(404).send({ error: 'not_found' });
     if (!pack.memoryScopes.every((scope) => request.sapiensIdentity!.scopes.includes(`memory:read:${scope}`)) ||
         !pack.documentScopes.every((scope) => request.sapiensIdentity!.scopes.includes(`document:read:${scope}`))) {
       return reply.code(403).send({ error: 'forbidden_scope' });
     }
-    if (!options.repository.search || !options.repository.searchDocuments) return reply.code(503).send({ error: 'context_unavailable' });
-    if (pack.fallback === 'recent' && !options.repository.recent) return reply.code(503).send({ error: 'recall_unavailable' });
+    const packSearch = requireCapability(reply, 'search', 'context_unavailable');
+    const packSearchDocuments = requireCapability(reply, 'searchDocuments', 'context_unavailable');
+    if (!packSearch || !packSearchDocuments) return;
+    const recentForFallback = pack.fallback === 'recent' ? requireCapability(reply, 'recent', 'recall_unavailable') : undefined;
+    if (pack.fallback === 'recent' && !recentForFallback) return;
     const timeSnapshot = new Date().toISOString();
     const timeSnapshotMs = Date.parse(timeSnapshot);
     const sourceScopes = [...pack.memoryScopes, ...pack.documentScopes];
@@ -884,13 +911,13 @@ export function buildApp(options: AppOptions): FastifyInstance {
       .filter((item) => pack.memoryScopes.includes(item.scope) && item.status === 'confirmed' && Date.parse(item.validFrom) <= timeSnapshotMs
         && (!item.validUntil || Date.parse(item.validUntil) > timeSnapshotMs));
     let fallbackUsed = false;
-    if (!memories.length && pack.fallback === 'recent') {
-      memories = (await options.repository.recent!(pack.memoryLimit, pack.memoryScopes))
+    if (!memories.length && pack.fallback === 'recent' && recentForFallback) {
+      memories = (await recentForFallback(pack.memoryLimit, pack.memoryScopes))
         .filter((item) => pack.memoryScopes.includes(item.scope) && item.status === 'confirmed' && Date.parse(item.validFrom) <= timeSnapshotMs
           && (!item.validUntil || Date.parse(item.validUntil) > timeSnapshotMs));
       fallbackUsed = true;
     }
-    const documents = (await options.repository.searchDocuments(parsed.data.query, pack.documentLimit, pack.documentScopes, embedding))
+    const documents = (await packSearchDocuments(parsed.data.query, pack.documentLimit, pack.documentScopes, embedding))
       .filter((item) => pack.documentScopes.includes(item.scope));
     const items = memories.map((item) => ({ ...item, channel: 'memory' as const, evidenceVersion: `revision:${item.revision}`,
       selectionReason: fallbackUsed ? 'recent_fallback' as const : 'query_relevance' as const }));
@@ -1213,10 +1240,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
     const parsed = documentSearchSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'validation_failed', details: parsed.error.issues });
     if (parsed.data.scope && !allowedScopes.includes(parsed.data.scope)) return reply.code(403).send({ error: 'forbidden_scope' });
-    if (!options.repository.searchDocuments) return reply.code(503).send({ error: 'document_storage_unavailable' });
+    const searchDocuments = requireCapability(reply, 'searchDocuments', 'document_storage_unavailable');
+    if (!searchDocuments) return;
     const targetScopes = parsed.data.scope ? [parsed.data.scope] : allowedScopes;
     const embedding = await embedQueryBestEffort(parsed.data.query, targetScopes, request.sapiensIdentity.client);
-    return reply.send({ items: await options.repository.searchDocuments(parsed.data.query, parsed.data.limit, targetScopes, embedding) });
+    return reply.send({ items: await searchDocuments(parsed.data.query, parsed.data.limit, targetScopes, embedding) });
   });
 
   app.get<{ Params: { id: string; generation: string } }>('/v1/documents/:id/versions/:generation', async (request, reply) => {
