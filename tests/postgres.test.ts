@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { PostgresMemoryRepository } from '../src/memory/postgres.js';
 
@@ -97,5 +98,82 @@ describe('PostgresMemoryRepository temporal validity', () => {
     expect(searchSql).toContain('m.embedding <=> $4::vector');
     expect(searchSql).toContain('m.embedding_profile_id = $5');
     expect(searchParams).toEqual(['preferisce', 5, ['personal'], '[0.1,0.2,0.3]', 'prof-1', null, 0.7]);
+  });
+});
+
+describe('PostgresMemoryRepository authenticate', () => {
+  const rawToken = 'sk-sapiens-secret-token';
+  const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+
+  const withQuery = (repo: PostgresMemoryRepository, querySpy: ReturnType<typeof vi.fn>) => {
+    (repo as unknown as { pool: { query: typeof querySpy; end: () => Promise<void> } }).pool = {
+      query: querySpy,
+      end: async () => {},
+    };
+  };
+
+  it('queries connector_grants with the SHA-256 hex hash of the token, not the raw token', async () => {
+    const repo = new PostgresMemoryRepository('postgres://localhost:5432/sapiens_test');
+    const querySpy = vi.fn(async () => ({ rows: [{ client: 'watson', scopes: ['personal'] }] }));
+    withQuery(repo, querySpy);
+
+    const identity = await repo.authenticate(rawToken);
+    expect(identity).toEqual({ client: 'watson', scopes: ['personal'] });
+    expect(querySpy).toHaveBeenCalledTimes(2);
+
+    const [selectSql, selectParams] = querySpy.mock.calls[0] as [string, unknown[]];
+    expect(selectSql).toContain('FROM connector_grants');
+    expect(selectSql).toContain('token_hash = $1');
+    expect(selectSql).toContain('revoked_at IS NULL');
+    expect(selectSql).toContain('(expires_at IS NULL OR expires_at > now())');
+    expect(selectParams).toEqual([tokenHash]);
+    expect(selectParams).not.toContain(rawToken);
+    expect(selectSql).not.toContain(rawToken);
+
+    const [updateSql, updateParams] = querySpy.mock.calls[1] as [string, unknown[]];
+    expect(updateSql).toContain("UPDATE connector_grants SET last_used_at=now()");
+    expect(updateSql).toContain("last_used_at IS NULL OR last_used_at < now() - interval '5 minutes'");
+    expect(updateParams).toEqual([tokenHash]);
+  });
+
+  it('returns null for unknown, revoked, or expired grants without updating last_used_at', async () => {
+    const repo = new PostgresMemoryRepository('postgres://localhost:5432/sapiens_test');
+    const querySpy = vi.fn(async () => ({ rows: [] }));
+    withQuery(repo, querySpy);
+
+    const identity = await repo.authenticate(rawToken);
+    expect(identity).toBeNull();
+    expect(querySpy).toHaveBeenCalledTimes(1);
+    expect(querySpy.mock.calls[0]?.[0]).toContain('revoked_at IS NULL');
+    expect(querySpy.mock.calls[0]?.[0]).toContain('(expires_at IS NULL OR expires_at > now())');
+  });
+
+  it('updates last_used_at only when NULL or older than 5 minutes, never on a recent hit', async () => {
+    const repo = new PostgresMemoryRepository('postgres://localhost:5432/sapiens_test');
+    const seenHashes = new Set<string>();
+    const querySpy = vi.fn(async (sql: string, params?: unknown[]) => {
+      if (sql.includes('SELECT client,scopes FROM connector_grants')) {
+        const hash = params?.[0] as string;
+        seenHashes.add(hash);
+        return { rows: [{ client: 'watson', scopes: ['personal'] }] };
+      }
+      if (sql.includes('SET last_used_at=now()')) {
+        expect(sql).toContain("last_used_at IS NULL OR last_used_at < now() - interval '5 minutes'");
+        expect(seenHashes.has(params?.[0] as string)).toBe(true);
+        return { rows: [] };
+      }
+      return { rows: [] };
+    });
+    withQuery(repo, querySpy);
+
+    await repo.authenticate(rawToken);
+    await repo.authenticate(rawToken);
+
+    const updateCalls = querySpy.mock.calls.filter(([sql]) => String(sql).includes('SET last_used_at=now()'));
+    expect(updateCalls).toHaveLength(2);
+    for (const [sql, params] of updateCalls as [string, unknown[]][]) {
+      expect(params).toEqual([tokenHash]);
+      expect(sql).toContain("interval '5 minutes'");
+    }
   });
 });
