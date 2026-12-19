@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { ExtractedMemory } from '../src/inference/ollama.js';
 import { InferenceUnavailableError } from '../src/inference/ollama.js';
-import type { MemoryMutationOptions, MemoryProposal, MemoryRecord, MemoryRepository } from '../src/memory/types.js';
+import type { CanonicalFactRecord, MemoryMutationOptions, MemoryProposal, MemoryRecord, MemoryRepository } from '../src/memory/types.js';
 import { MemoryProposalSuppressed } from '../src/memory/suppression.js';
 
 const token = 'test-token-that-is-long-enough-for-this-suite';
@@ -501,6 +501,48 @@ describe('Sapiens API vertical slice', () => {
     expect(full.json().budget.usedTokens).toBe(Buffer.byteLength(full.json().contextText));
     expect(full.json().budget.usedTokens).toBeLessThanOrEqual(512);
     expect(full.json().items).toHaveLength(1);
+  });
+
+  it('returns only canonical facts that fit in the token budget and all of them when the budget suffices', async () => {
+    const ts = '2026-12-01T00:00:00.000Z';
+    const makeFact = (index: number, factKey: string, valueText: string): CanonicalFactRecord => ({
+      id: `aaaaaaaa-0000-4000-8000-00000000000${index}`, scope: 'personal', factKey, valueText, valueJson: {},
+      status: 'confirmed', revision: 1, alwaysInclude: true, validFrom: ts, updatedBy: 'consumer', createdAt: ts, updatedAt: ts,
+    });
+    const facts = [
+      makeFact(1, 'core.fact_one', 'alpha'),
+      makeFact(2, 'core.fact_two', 'beta'),
+      makeFact(3, 'core.fact_three', 'gamma'),
+    ];
+    const repo = createRepository();
+    repo.listCanonicalFacts = async () => facts;
+    const app = appFor(repo);
+    const headers = { authorization: `Bearer ${token}` };
+
+    const truncated = await app.inject({ method: 'POST', url: '/v1/context', headers, payload: {
+      query: 'preferisce', scope: 'personal', purpose: 'answer', includeCanonical: true, tokenBudget: 150,
+    } });
+    expect(truncated.statusCode).toBe(200);
+    const truncatedBody = truncated.json();
+    expect(truncatedBody.canonicalFacts.length).toBeGreaterThan(0);
+    expect(truncatedBody.canonicalFacts.length).toBeLessThan(facts.length);
+    for (const fact of truncatedBody.canonicalFacts) {
+      expect(fact).toMatchObject({ factKey: expect.any(String) });
+      expect(truncatedBody.contextText).toContain(fact.factKey);
+      expect(truncatedBody.contextText).toContain(fact.valueText);
+    }
+    expect(truncatedBody.contextText).not.toContain(facts[facts.length - 1]!.factKey);
+
+    const full = await app.inject({ method: 'POST', url: '/v1/context', headers, payload: {
+      query: 'preferisce', scope: 'personal', purpose: 'answer', includeCanonical: true, tokenBudget: 2000,
+    } });
+    expect(full.statusCode).toBe(200);
+    const fullBody = full.json();
+    expect(fullBody.canonicalFacts).toEqual(facts);
+    for (const fact of fullBody.canonicalFacts) {
+      expect(fullBody.contextText).toContain(fact.factKey);
+      expect(fullBody.contextText).toContain(fact.valueText);
+    }
   });
 
   it('includes document evidence only when requested and exposes generation/hash/omission data', async () => {
