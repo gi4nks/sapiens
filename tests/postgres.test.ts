@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { PostgresMemoryRepository } from '../src/memory/postgres.js';
+import { escapeIlikeTerm } from '../src/memory/postgres.js';
 
 describe('PostgresMemoryRepository temporal validity', () => {
   it('filters search results by valid_from and valid_until', async () => {
@@ -19,6 +20,26 @@ describe('PostgresMemoryRepository temporal validity', () => {
     expect(sql).toContain('m.valid_from <= now()');
     expect(sql).toContain('(m.valid_until IS NULL OR m.valid_until > now())');
     expect(params).toEqual(['preferisce', 5, ['personal']]);
+  });
+
+  it('escapes ILIKE wildcard characters in the search term and passes an explicit ESCAPE clause', async () => {
+    const repo = new PostgresMemoryRepository('postgres://localhost:5432/sapiens_test');
+    const querySpy = vi.fn(async () => ({ rows: [] }));
+    (repo as unknown as { pool: { query: typeof querySpy; end: () => Promise<void> } }).pool = {
+      query: querySpy,
+      end: async () => {},
+    };
+
+    const wildcardQuery = '100%_test';
+    await repo.search(wildcardQuery, 5, ['personal']);
+    await repo.search(wildcardQuery, 5, ['personal'], { profileId: 'prof-1', vector: [0.1, 0.2, 0.3] });
+
+    expect(querySpy).toHaveBeenCalledTimes(2);
+    for (const [sql, params] of querySpy.mock.calls as [string, unknown[]][]) {
+      expect(sql).toContain("ILIKE '%' || $1 || '%' ESCAPE '\\'");
+      expect(params[0]).toBe('100\\%\\_test');
+      expect(escapeIlikeTerm(wildcardQuery)).toBe('100\\%\\_test');
+    }
   });
 
   it('lists filtered memories with pagination and computes scoped stats', async () => {
@@ -103,7 +124,7 @@ describe('PostgresMemoryRepository temporal validity', () => {
 
 describe('PostgresMemoryRepository authenticate', () => {
   const rawToken = 'sk-sapiens-secret-token';
-  const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+  const tokenHash = createHash('sha256').update(rawToken).digest();
 
   const withQuery = (repo: PostgresMemoryRepository, querySpy: ReturnType<typeof vi.fn>) => {
     (repo as unknown as { pool: { query: typeof querySpy; end: () => Promise<void> } }).pool = {
@@ -150,16 +171,16 @@ describe('PostgresMemoryRepository authenticate', () => {
 
   it('updates last_used_at only when NULL or older than 5 minutes, never on a recent hit', async () => {
     const repo = new PostgresMemoryRepository('postgres://localhost:5432/sapiens_test');
-    const seenHashes = new Set<string>();
+    const seenHashes = new Set<Buffer>();
     const querySpy = vi.fn(async (sql: string, params?: unknown[]) => {
       if (sql.includes('SELECT client,scopes FROM connector_grants')) {
-        const hash = params?.[0] as string;
+        const hash = params?.[0] as Buffer;
         seenHashes.add(hash);
         return { rows: [{ client: 'watson', scopes: ['personal'] }] };
       }
       if (sql.includes('SET last_used_at=now()')) {
         expect(sql).toContain("last_used_at IS NULL OR last_used_at < now() - interval '5 minutes'");
-        expect(seenHashes.has(params?.[0] as string)).toBe(true);
+        expect(seenHashes.has(params?.[0] as Buffer)).toBe(true);
         return { rows: [] };
       }
       return { rows: [] };
