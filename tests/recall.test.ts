@@ -84,6 +84,24 @@ describe('current, scope-safe recall', () => {
     expect(list).not.toHaveBeenCalled();
   });
 
+  it('fails with 503 when mode=recent is requested but the repository lacks recency capability', async () => {
+    const search = vi.fn(async () => [] as MemoryRecord[]);
+    const list = vi.fn(async () => { throw new Error('administrative listing must not be used'); });
+    const repository = {
+      authenticate: async () => ({ client: 'synthetic', scopes: ['memory:read:personal', 'memory:read:project:a'] }),
+      search, list,
+    } as unknown as MemoryRepository;
+    const app = buildApp({ repository, embedding: { provider: 'test', model: 'test', embed: async () => [1, 0] } });
+    apps.push(app);
+    const response = await app.inject({ method: 'POST', url: '/v1/memories/search', headers, payload: {
+      query: 'anything', scope: 'personal', mode: 'recent',
+    } });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({ error: 'recall_unavailable' });
+    expect(search).not.toHaveBeenCalled();
+    expect(list).not.toHaveBeenCalled();
+  });
+
   it('uses the same scope/status/time SQL constraints for current recency recall', async () => {
     const repository = new PostgresMemoryRepository('postgres://localhost/synthetic_test');
     const query = vi.fn(async () => ({ rows: [] }));
