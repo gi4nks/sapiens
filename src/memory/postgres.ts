@@ -479,13 +479,21 @@ export class PostgresMemoryRepository implements MemoryRepository {
   }
 
   async authenticate(token: string): Promise<ConnectorIdentity | null> {
+    const tokenHash = createHash('sha256').update(token).digest('hex');
     const result = await this.pool.query<{ client: string; scopes: string[] }>(
-      `UPDATE connector_grants SET last_used_at=now()
-       WHERE token_hash = digest($1, 'sha256') AND revoked_at IS NULL
-         AND (expires_at IS NULL OR expires_at > now())
-       RETURNING client,scopes`, [token],
+      `SELECT client,scopes FROM connector_grants
+       WHERE token_hash = $1 AND revoked_at IS NULL
+         AND (expires_at IS NULL OR expires_at > now())`, [tokenHash],
     );
-    return result.rows[0] ?? null;
+    const identity = result.rows[0] ?? null;
+    if (identity) {
+      await this.pool.query(
+        `UPDATE connector_grants SET last_used_at=now()
+         WHERE token_hash = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '5 minutes')`,
+        [tokenHash],
+      );
+    }
+    return identity;
   }
 
   async ping(): Promise<void> {
