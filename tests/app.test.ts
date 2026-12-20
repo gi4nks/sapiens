@@ -105,6 +105,36 @@ describe('Sapiens API vertical slice', () => {
     expect(metrics.payload).not.toContain('m'.repeat(40));
   });
 
+  it('keys the IP rate limiter on the forwarded client IP when trustProxy is enabled', async () => {
+    const app = buildApp({ repository: createRepository(), trustProxy: true, rateLimitMax: 100, ipRateLimitMax: 1 });
+    apps.push(app);
+    const headers = { authorization: `Bearer ${token}` };
+    const first = await app.inject({ method: 'GET', url: '/v1/me', headers, remoteAddress: '10.0.0.1' });
+    expect(first.statusCode).toBe(200);
+    // Distinct forwarded IPs must land in distinct limiter buckets (no shared 429).
+    const second = await app.inject({ method: 'GET', url: '/v1/me', headers, remoteAddress: '10.0.0.2', headers: { ...headers, 'x-forwarded-for': '203.0.113.9' } });
+    expect(second.statusCode).toBe(200);
+    // Same forwarded IP again must hit the limiter for that forwarded IP only.
+    const limited = await app.inject({ method: 'GET', url: '/v1/me', headers, remoteAddress: '10.0.0.3', headers: { ...headers, 'x-forwarded-for': '203.0.113.9' } });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json()).toEqual({ error: 'rate_limited' });
+    // A third distinct forwarded IP is still unaffected.
+    const other = await app.inject({ method: 'GET', url: '/v1/me', headers, remoteAddress: '10.0.0.4', headers: { ...headers, 'x-forwarded-for': '203.0.113.10' } });
+    expect(other.statusCode).toBe(200);
+  });
+
+  it('ignores X-Forwarded-For for the IP rate limiter when trustProxy is off', async () => {
+    const app = buildApp({ repository: createRepository(), rateLimitMax: 100, ipRateLimitMax: 1 });
+    apps.push(app);
+    const headers = { authorization: `Bearer ${token}` };
+    const first = await app.inject({ method: 'GET', url: '/v1/me', headers, remoteAddress: '10.0.0.1', headers: { ...headers, 'x-forwarded-for': '198.51.100.7' } });
+    expect(first.statusCode).toBe(200);
+    // With trustProxy off, the socket IP is the bucket key: a different forwarded IP is ignored.
+    const limited = await app.inject({ method: 'GET', url: '/v1/me', headers, remoteAddress: '10.0.0.1', headers: { ...headers, 'x-forwarded-for': '198.51.100.8' } });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json()).toEqual({ error: 'rate_limited' });
+  });
+
   it('returns safe errors and degraded readiness when provider or database checks fail', async () => {
     const failingRepository = Object.assign(createRepository(), { async search() { throw new Error('Bearer CANARY-SECRET-AND-CONTENT'); } });
     const app = buildApp({ repository: failingRepository, ready: async () => false });
