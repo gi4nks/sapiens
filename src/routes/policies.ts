@@ -37,7 +37,7 @@ export async function policyRoutes(app: FastifyInstance, context: RouteContext):
     if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
     if (!request.sapiensIdentity.scopes.includes(`memory:approve:${request.params.scope}`)) return reply.code(403).send({ error: 'forbidden_scope' });
     const parsed = scopeHorizonPolicySchema.safeParse(request.body);
-    if (!parsed.success) return reply.code(400).send({ error: 'validation_failed', details: parsed.error.issues });
+    if (!parsed.success) return reply.code(400).send({ error: 'validation_failed' });
     const setHorizonPolicy = requireCapability(reply, 'setHorizonPolicy', 'policy_unavailable');
     if (!setHorizonPolicy) return;
     await setHorizonPolicy(request.params.scope, parsed.data, request.sapiensIdentity.client);
