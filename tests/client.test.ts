@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runSapiensClientCli } from '../src/client-cli.js';
-import { SapiensClient, SapiensClientError } from '../src/client.js';
+import { SAPIENS_CLIENT_VERSION, SapiensClient, SapiensClientError } from '../src/client.js';
 import { createMcpTools, handleMcpRequest } from '../src/mcp.js';
 
 const id = '11111111-1111-4111-8111-111111111111';
@@ -14,6 +15,10 @@ const record = {
 };
 
 describe('versioned Sapiens client', () => {
+  it('derives SAPIENS_CLIENT_VERSION from package.json', () => {
+    const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+    expect(SAPIENS_CLIENT_VERSION).toBe(packageJson.version);
+  });
   it('validates successful responses and sends stable revision/idempotency headers', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(JSON.stringify(record), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ items: [record], fallbackUsed: false, recallMode: 'query' }), { status: 200 }));
