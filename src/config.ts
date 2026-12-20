@@ -44,6 +44,12 @@ const configSchema = z.object({
     if (value === 'false' || value === '0') return false;
     return value;
   }, z.boolean().default(true)),
+  SAPIENS_TRUST_PROXY: z.preprocess((value) => {
+    if (value === undefined || value === '') return undefined;
+    if (value === 'true' || value === '1') return true;
+    if (value === 'false' || value === '0') return false;
+    return value;
+  }, z.boolean().default(false)),
 });
 
 export type Config = z.infer<typeof configSchema>;
