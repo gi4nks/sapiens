@@ -795,4 +795,69 @@ describe('Sapiens API vertical slice', () => {
     } });
     expect(crudRes.statusCode).toBe(201);
   });
+
+  it('rejects invalid or oversized :scope policy params with a bare validation_failed body', async () => {
+    const repository = Object.assign(createRepository(), {
+      getHorizonPolicy: async (scope: string) => ({
+        short: { validityDays: null, reviewDays: null }, medium: { validityDays: null, reviewDays: null }, long: { validityDays: 365, reviewDays: 90 },
+      }),
+      previewHorizonPolicy: async (_scope: string) => [{ horizon: 'long' as const, candidates: 3 }],
+      setHorizonPolicy: async () => {},
+      getInferencePolicy: async (scope: string) => ({ scope, inferenceAllowed: true, configured: true, version: 1, updatedBy: 'owner', updatedAt: record.createdAt }),
+      setInferencePolicy: async (scope: string, inferenceAllowed: boolean) => ({ scope, inferenceAllowed, configured: true, version: 2, updatedBy: 'consumer', updatedAt: record.createdAt }),
+    });
+    const app = appFor(repository);
+    const headers = { authorization: `Bearer ${token}` };
+    // Fastify's default maxParamLength (100) rejects >100-char scope params at the router level (414) before scopeSchema applies.
+    for (const url of [`/v1/memory-policies/${'a'.repeat(241)}`, `/v1/inference-policies/${'a'.repeat(241)}`]) {
+      const res = await app.inject({ method: 'GET', url, headers });
+      expect(res.statusCode).toBe(414);
+    }
+    // Blank (trimmed) scopes reach the route and return the standardized bare validation_failed body.
+    for (const url of ['/v1/memory-policies/%20', '/v1/inference-policies/%20']) {
+      for (const method of ['GET', 'PUT'] as Array<'GET' | 'PUT'>) {
+        const res = await app.inject({ method, url, headers, ...(method === 'PUT' ? { payload: { inferenceAllowed: true } } : {}) });
+        expect(res.statusCode).toBe(400);
+        expect(res.json()).toEqual({ error: 'validation_failed' });
+      }
+    }
+    const preview = await app.inject({ method: 'GET', url: '/v1/memory-policies/%20/preview', headers });
+    expect(preview.statusCode).toBe(400);
+    expect(preview.json()).toEqual({ error: 'validation_failed' });
+    // PUT /v1/memory-policies/:scope also rejects an invalid body without leaking details.
+    const badBody = await app.inject({ method: 'PUT', url: '/v1/memory-policies/personal', headers, payload: { long: { validityDays: -1, reviewDays: null } } });
+    expect(badBody.statusCode).toBe(400);
+    expect(badBody.json()).toEqual({ error: 'validation_failed' });
+  });
+
+  it('keeps serving valid policy scopes', async () => {
+    const repository = Object.assign(createRepository(), {
+      getHorizonPolicy: async (scope: string) => ({
+        short: { validityDays: null, reviewDays: null }, medium: { validityDays: null, reviewDays: null }, long: { validityDays: 365, reviewDays: 90 },
+      }),
+      previewHorizonPolicy: async (_scope: string) => [{ horizon: 'long' as const, candidates: 3 }],
+      setHorizonPolicy: async () => {},
+      getInferencePolicy: async (scope: string) => ({ scope, inferenceAllowed: true, configured: true, version: 1, updatedBy: 'owner', updatedAt: record.createdAt }),
+      setInferencePolicy: async (scope: string, inferenceAllowed: boolean) => ({ scope, inferenceAllowed, configured: true, version: 2, updatedBy: 'consumer', updatedAt: record.createdAt }),
+    });
+    const app = appFor(repository);
+    const headers = { authorization: `Bearer ${token}` };
+    const fetched = await app.inject({ method: 'GET', url: '/v1/memory-policies/personal', headers });
+    expect(fetched.statusCode).toBe(200);
+    expect(fetched.json().policies.long.reviewDays).toBe(90);
+    const preview = await app.inject({ method: 'GET', url: '/v1/memory-policies/personal/preview', headers });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json().mode).toBe('new_records_only');
+    const updated = await app.inject({ method: 'PUT', url: '/v1/memory-policies/personal', headers, payload: {
+      short: { validityDays: null, reviewDays: null }, medium: { validityDays: null, reviewDays: null }, long: { validityDays: 30, reviewDays: 14 },
+    } });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().appliesTo).toBe('new_records_only');
+    const inference = await app.inject({ method: 'GET', url: '/v1/inference-policies/personal', headers });
+    expect(inference.statusCode).toBe(200);
+    expect(inference.json().inferenceAllowed).toBe(true);
+    const inferencePut = await app.inject({ method: 'PUT', url: '/v1/inference-policies/personal', headers, payload: { inferenceAllowed: false } });
+    expect(inferencePut.statusCode).toBe(200);
+    expect(inferencePut.json().inferenceAllowed).toBe(false);
+  });
 });
