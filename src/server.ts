@@ -21,6 +21,7 @@ const app = buildApp({
   maxDocumentPages: config.SAPIENS_MAX_DOCUMENT_PAGES,
   changeFeedRetentionDays: config.SAPIENS_CHANGE_FEED_RETENTION_DAYS,
   ocrEnabled: config.SAPIENS_OCR_ENABLED,
+  trustProxy: config.SAPIENS_TRUST_PROXY,
   rateLimitWindowMs: config.SAPIENS_RATE_LIMIT_WINDOW_MS,
   rateLimitMax: config.SAPIENS_RATE_LIMIT_MAX,
   ipRateLimitMax: config.SAPIENS_IP_RATE_LIMIT_MAX,

@@ -64,6 +64,7 @@ export interface AppOptions {
   maxDocumentBytes?: number;
   maxDocumentPages?: number;
   ocrEnabled?: boolean;
+  trustProxy?: boolean;
   inference?: Pick<OllamaInference, 'extract'>;
   embedding?: EmbeddingProvider;
   embeddingMinSimilarity?: number;
@@ -111,7 +112,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   const logger = process.env.NODE_ENV === 'test'
     ? false
     : { redact: { paths: ['req.url', 'req.body', 'req.headers.authorization', 'req.headers.cookie', 'req.headers.idempotency-key', 'req.headers.x-sapiens-metrics-token'], remove: true } };
-  const app = Fastify({ logger, bodyLimit: 1024 * 1024, requestTimeout: 120_000 });
+  const app = Fastify({ logger, bodyLimit: 1024 * 1024, requestTimeout: 120_000, trustProxy: options.trustProxy ?? false });
   app.addContentTypeParser(['application/octet-stream', 'text/markdown', 'application/pdf',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/epub+zip'],
   { parseAs: 'buffer', bodyLimit: 50 * 1024 * 1024 }, (_request, body, done) => done(null, body));
