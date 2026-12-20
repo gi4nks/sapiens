@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { inferencePolicyWriteSchema, scopeHorizonPolicySchema } from '../memory/types.js';
+import { scopeSchema } from '../contracts.js';
 import type { RouteContext } from './context.js';
 
 /** Policy routes: memory horizon policies and inference policies per scope. */
@@ -7,6 +8,7 @@ export async function policyRoutes(app: FastifyInstance, context: RouteContext):
   const { requireCapability } = context;
 
   app.get<{ Params: { scope: string } }>('/v1/memory-policies/:scope', async (request, reply) => {
+    if (!scopeSchema.safeParse(request.params.scope).success) return reply.code(400).send({ error: 'validation_failed' });
     if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
     if (!request.sapiensIdentity.scopes.includes(`memory:approve:${request.params.scope}`)) return reply.code(403).send({ error: 'forbidden_scope' });
     const getHorizonPolicy = requireCapability(reply, 'getHorizonPolicy', 'policy_unavailable');
@@ -15,6 +17,7 @@ export async function policyRoutes(app: FastifyInstance, context: RouteContext):
   });
 
   app.get<{ Params: { scope: string } }>('/v1/memory-policies/:scope/preview', async (request, reply) => {
+    if (!scopeSchema.safeParse(request.params.scope).success) return reply.code(400).send({ error: 'validation_failed' });
     if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
     if (!request.sapiensIdentity.scopes.includes(`memory:approve:${request.params.scope}`)) return reply.code(403).send({ error: 'forbidden_scope' });
     const getHorizonPolicy = requireCapability(reply, 'getHorizonPolicy', 'policy_unavailable');
@@ -30,6 +33,7 @@ export async function policyRoutes(app: FastifyInstance, context: RouteContext):
   });
 
   app.put<{ Params: { scope: string } }>('/v1/memory-policies/:scope', async (request, reply) => {
+    if (!scopeSchema.safeParse(request.params.scope).success) return reply.code(400).send({ error: 'validation_failed' });
     if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
     if (!request.sapiensIdentity.scopes.includes(`memory:approve:${request.params.scope}`)) return reply.code(403).send({ error: 'forbidden_scope' });
     const parsed = scopeHorizonPolicySchema.safeParse(request.body);
@@ -41,6 +45,7 @@ export async function policyRoutes(app: FastifyInstance, context: RouteContext):
   });
 
   app.get<{ Params: { scope: string } }>('/v1/inference-policies/:scope', async (request, reply) => {
+    if (!scopeSchema.safeParse(request.params.scope).success) return reply.code(400).send({ error: 'validation_failed' });
     if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
     if (!request.sapiensIdentity.scopes.includes(`memory:approve:${request.params.scope}`)) return reply.code(403).send({ error: 'forbidden_scope' });
     const getInferencePolicy = requireCapability(reply, 'getInferencePolicy', 'policy_unavailable');
@@ -49,6 +54,7 @@ export async function policyRoutes(app: FastifyInstance, context: RouteContext):
   });
 
   app.put<{ Params: { scope: string } }>('/v1/inference-policies/:scope', async (request, reply) => {
+    if (!scopeSchema.safeParse(request.params.scope).success) return reply.code(400).send({ error: 'validation_failed' });
     if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
     if (!request.sapiensIdentity.scopes.includes(`memory:approve:${request.params.scope}`)) return reply.code(403).send({ error: 'forbidden_scope' });
     const parsed = inferencePolicyWriteSchema.safeParse(request.body);
