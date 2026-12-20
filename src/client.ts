@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { capturePreviewRequestSchema, contextSchema, documentSearchSchema, knowledgePackResolveSchema, searchSchema } from './contracts.js';
 import {
@@ -11,7 +12,10 @@ import {
   memorySuppressionWriteSchema,
 } from './memory/types.js';
 
-export const SAPIENS_CLIENT_VERSION = '1.1.0';
+const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+
+/** Client version derived from package.json so it never drifts. */
+export const SAPIENS_CLIENT_VERSION = packageJson.version;
 
 export type MutationOutcome = 'rejected' | 'unknown' | 'not_applicable';
 
