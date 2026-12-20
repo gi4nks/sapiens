@@ -33,14 +33,12 @@ import {
   rejectionFeedbackSchema,
   retrievalFeedbackSchema,
   memoryReviewActionSchema,
-  inferencePolicyWriteSchema,
   memorySuppressionWriteSchema,
   knowledgePackWriteSchema,
   canonicalFactKeySchema,
   canonicalFactWriteSchema,
   MemoryPermissionDenied,
   MemoryRevisionConflict,
-  scopeHorizonPolicySchema,
   type ConnectorIdentity,
   type MemoryRecord,
   type MemoryProposal,
@@ -52,6 +50,7 @@ import { MemoryProposalSuppressed } from './memory/suppression.js';
 import { InferenceBusyError } from './inference/concurrency-gate.js';
 import { createRouteContext, type AppOptions } from './routes/context.js';
 import { systemRoutes } from './routes/system.js';
+import { policyRoutes } from './routes/policies.js';
 
 export type { AppOptions } from './routes/context.js';
 
@@ -96,6 +95,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   const { telemetry, inferenceGate, clientLimiter, ipLimiter } = context;
   const startedAt = new WeakMap<object, number>();
   app.register(async (instance) => systemRoutes(instance, context));
+  app.register(async (instance) => policyRoutes(instance, context));
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof MemoryPermissionDenied) return reply.code(403).send({ error: 'confirmed_edit_forbidden' });
     if (error instanceof MemoryRevisionConflict) return reply.code(409).send({ error: 'memory_revision_conflict' });
@@ -138,52 +138,6 @@ export function buildApp(options: AppOptions): FastifyInstance {
 
   const { observedRevision, idempotencyKey, payloadDigest, requireCapability, recall,
     embedRecordBestEffort, embedQueryBestEffort } = context;
-
-  app.get<{ Params: { scope: string } }>('/v1/memory-policies/:scope', async (request, reply) => {
-    if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
-    if (!request.sapiensIdentity.scopes.includes(`memory:approve:${request.params.scope}`)) return reply.code(403).send({ error: 'forbidden_scope' });
-    if (!options.repository.getHorizonPolicy) return reply.code(503).send({ error: 'policy_unavailable' });
-    return reply.send({ scope: request.params.scope, policies: await options.repository.getHorizonPolicy(request.params.scope) });
-  });
-
-  app.get<{ Params: { scope: string } }>('/v1/memory-policies/:scope/preview', async (request, reply) => {
-    if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
-    if (!request.sapiensIdentity.scopes.includes(`memory:approve:${request.params.scope}`)) return reply.code(403).send({ error: 'forbidden_scope' });
-    if (!options.repository.getHorizonPolicy || !options.repository.previewHorizonPolicy) return reply.code(503).send({ error: 'policy_unavailable' });
-    return reply.send({
-      scope: request.params.scope,
-      policies: await options.repository.getHorizonPolicy(request.params.scope),
-      existingCandidates: await options.repository.previewHorizonPolicy(request.params.scope),
-      existingRecordsChanged: 0,
-      mode: 'new_records_only',
-    });
-  });
-
-  app.put<{ Params: { scope: string } }>('/v1/memory-policies/:scope', async (request, reply) => {
-    if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
-    if (!request.sapiensIdentity.scopes.includes(`memory:approve:${request.params.scope}`)) return reply.code(403).send({ error: 'forbidden_scope' });
-    const parsed = scopeHorizonPolicySchema.safeParse(request.body);
-    if (!parsed.success) return reply.code(400).send({ error: 'validation_failed', details: parsed.error.issues });
-    if (!options.repository.setHorizonPolicy) return reply.code(503).send({ error: 'policy_unavailable' });
-    await options.repository.setHorizonPolicy(request.params.scope, parsed.data, request.sapiensIdentity.client);
-    return reply.code(200).send({ scope: request.params.scope, policies: parsed.data, appliesTo: 'new_records_only' });
-  });
-
-  app.get<{ Params: { scope: string } }>('/v1/inference-policies/:scope', async (request, reply) => {
-    if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
-    if (!request.sapiensIdentity.scopes.includes(`memory:approve:${request.params.scope}`)) return reply.code(403).send({ error: 'forbidden_scope' });
-    if (!options.repository.getInferencePolicy) return reply.code(503).send({ error: 'policy_unavailable' });
-    return reply.send(await options.repository.getInferencePolicy(request.params.scope));
-  });
-
-  app.put<{ Params: { scope: string } }>('/v1/inference-policies/:scope', async (request, reply) => {
-    if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
-    if (!request.sapiensIdentity.scopes.includes(`memory:approve:${request.params.scope}`)) return reply.code(403).send({ error: 'forbidden_scope' });
-    const parsed = inferencePolicyWriteSchema.safeParse(request.body);
-    if (!parsed.success) return reply.code(400).send({ error: 'validation_failed' });
-    if (!options.repository.setInferencePolicy) return reply.code(503).send({ error: 'policy_unavailable' });
-    return reply.send(await options.repository.setInferencePolicy(request.params.scope, parsed.data.inferenceAllowed, request.sapiensIdentity.client));
-  });
 
   app.post('/v1/memories', async (request, reply) => {
     if (!request.sapiensIdentity) return reply.code(401).send({ error: 'unauthorized' });
