@@ -15,6 +15,7 @@ step_no_verify = true
 merge_strategy = "no-ff"
 
 [deploy]
+cmd = "/srv/data/projects/sapiens/deploy-fast.sh"
 
 [complete]
 steps = [
@@ -35,3 +36,6 @@ max_tokens = 2000
 max_rule_tokens = 400
 
 [context.rules]
+"src/routes/*.ts" = "Reuse RouteContext helpers from src/routes/context.ts; keep src/app.ts thin."
+"src/**" = "TypeScript ESM: use explicit .js extensions on relative imports even in .ts files. Derive versions from package.json."
+"tests/**" = "Prefer targeted Vitest tests per module."

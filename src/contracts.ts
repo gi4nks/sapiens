@@ -6,8 +6,10 @@ import {
   memoryStatusSchema,
 } from './memory/types.js';
 
+export const scopeSchema = z.string().trim().min(1).max(240);
+
 export const listMemoriesQuerySchema = z.object({
-  scope: z.string().trim().min(1).max(240).optional(),
+  scope: scopeSchema.optional(),
   status: memoryStatusSchema.optional(),
   horizon: memoryHorizonSchema.optional(),
   kind: memoryKindSchema.optional(),
@@ -20,7 +22,7 @@ export const listMemoriesQuerySchema = z.object({
 
 export const searchSchema = z.object({
   query: z.string().trim().min(1).max(500).refine((value) => !containsCredential(value), 'query appears to contain a credential'),
-  scope: z.string().trim().min(1).max(240).optional(),
+  scope: scopeSchema.optional(),
   mode: z.enum(['query', 'recent']).default('query'),
   fallback: z.enum(['none', 'recent']).default('none'),
   limit: z.number().int().min(1).max(50).default(10),
@@ -28,7 +30,7 @@ export const searchSchema = z.object({
 
 export const contextSchema = z.object({
   query: z.string().trim().min(1).max(500).refine((value) => !containsCredential(value), 'query appears to contain a credential'),
-  scope: z.string().trim().min(1).max(240),
+  scope: scopeSchema,
   purpose: z.string().trim().min(1).max(240),
   fallback: z.enum(['none', 'recent']).default('none'),
   limit: z.number().int().min(1).max(5).default(5),
@@ -38,7 +40,7 @@ export const contextSchema = z.object({
   includeCanonical: z.boolean().default(true),
 }).strict();
 export const canonicalFactsQuerySchema = z.object({
-  scope: z.string().trim().min(1).max(240).default('personal'),
+  scope: scopeSchema.default('personal'),
   keys: z.string().trim().min(1).max(2000).optional(),
   alwaysIncludeOnly: z.coerce.boolean().optional(),
 }).strict();
@@ -48,7 +50,7 @@ export const knowledgePackResolveSchema = z.object({
 }).strict();
 
 export const exportSchema = z.object({
-  scope: z.string().trim().min(1).max(240),
+  scope: scopeSchema,
 }).strict();
 
 export const idSchema = z.string().uuid();
@@ -56,7 +58,7 @@ export const idSchema = z.string().uuid();
 export const extractionRequestSchema = z.object({
   selectionConfirmed: z.literal(true),
   text: z.string().trim().min(8).max(6000).refine((text) => !containsCredential(text), 'text appears to contain a credential'),
-  scope: z.string().trim().min(1).max(240).default('personal'),
+  scope: scopeSchema.default('personal'),
   source: z.object({
     type: z.enum(['conversation', 'document', 'user_input', 'import']),
     reference: z.string().trim().max(500).refine((value) => !containsCredential(value), 'reference appears to contain a credential').optional(),
@@ -67,10 +69,10 @@ export const extractionRequestSchema = z.object({
 export const capturePreviewRequestSchema = z.object({
   selectionConfirmed: z.literal(true),
   selectedText: z.string().trim().min(8).max(6000).refine((text) => !containsCredential(text), 'selectedText appears to contain a credential'),
-  scope: z.string().trim().min(1).max(240),
+  scope: scopeSchema,
   source: extractionRequestSchema.shape.source,
 }).strict();
-export const memorySuppressionListQuerySchema = z.object({ scope: z.string().trim().min(1).max(240) }).strict();
+export const memorySuppressionListQuerySchema = z.object({ scope: scopeSchema }).strict();
 
 export const feedbackListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -80,16 +82,16 @@ export const documentCreateSchema = z.object({
   title: z.string().trim().min(1).max(300),
   mimeType: z.enum(['text/plain', 'text/markdown', 'application/json']).default('text/plain'),
   content: z.string().min(1).max(500_000).refine((text) => !containsCredential(text), 'document appears to contain a credential'),
-  scope: z.string().trim().min(1).max(240).default('personal'),
+  scope: scopeSchema.default('personal'),
 }).strict();
 
 export const documentUploadQuerySchema = z.object({
   title: z.string().trim().min(1).max(300),
-  scope: z.string().trim().min(1).max(240).default('personal'),
+  scope: scopeSchema.default('personal'),
 }).strict();
 
 export const documentListQuerySchema = z.object({
-  scope: z.string().trim().min(1).max(240).optional(),
+  scope: scopeSchema.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z.string().min(1).max(512).optional(),
 }).strict();
@@ -99,7 +101,7 @@ export const deletionEventQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(100),
 }).strict();
 export const changeFeedQuerySchema = z.object({
-  scope: z.string().trim().min(1).max(240),
+  scope: scopeSchema,
   kind: z.enum(['memory','document']),
   after: z.string().max(512).regex(/^(?:[A-Za-z0-9_-]+)?$/).default(''),
   limit: z.coerce.number().int().min(1).max(100).default(100),
@@ -111,6 +113,6 @@ export const documentListCursorSchema = z.object({
 
 export const documentSearchSchema = z.object({
   query: z.string().trim().min(1).max(500).refine((value) => !containsCredential(value), 'query appears to contain a credential'),
-  scope: z.string().trim().min(1).max(240).optional(),
+  scope: scopeSchema.optional(),
   limit: z.number().int().min(1).max(20).default(10),
 }).strict();
