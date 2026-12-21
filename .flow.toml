@@ -15,7 +15,8 @@ step_no_verify = true
 merge_strategy = "no-ff"
 
 [deploy]
-cmd = "/srv/data/projects/sapiens/deploy-fast.sh"
+cmd = "/srv/data/projects/sapiens/deploy-fast.sh && SAPIENS_E2E_URL=http://127.0.0.1:8787 npx vitest run tests/e2e-live.test.ts"
+health_url = "http://127.0.0.1:8787/ready"
 
 [complete]
 steps = [

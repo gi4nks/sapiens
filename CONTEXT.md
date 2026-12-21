@@ -22,4 +22,4 @@
 - TypeScript ESM: use explicit `.js` extensions on relative imports even in `.ts` files.
 - Keep `src/app.ts` thin; place new HTTP endpoints in the appropriate `src/routes/*.ts` plugin.
 - Never hardcode client or MCP server versions — read them from `package.json`.
-- Deploy runs via `/srv/data/projects/sapiens/deploy-fast.sh` (atomic release swap + healthcheck).
+- Deploy runs via the host's atomic release-swap script and healthcheck against `/ready`.
