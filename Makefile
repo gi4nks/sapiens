@@ -1,12 +1,13 @@
 .PHONY: help check type-check build dev start worker mcp test test-integration test-backup \
 	db-migrate db-preflight db-bootstrap db-migrations \
 	docker-up docker-ps docker-logs \
-	release-dry release release-minor release-major
+	version release-dry release release-patch release-minor release-major
 
 VERSION := $(shell node -p "require('./package.json').version")
 
 help:
 	@echo "Sapiens v$(VERSION) — Available targets:"
+	@echo "  make version           Print current Semantic Version"
 	@echo "  make check             Run type-check + build + test"
 	@echo "  make type-check        Run tsc --noEmit"
 	@echo "  make build             Compile TypeScript to dist/"
@@ -26,6 +27,7 @@ help:
 	@echo "  make docker-logs       Tail Docker Compose logs"
 	@echo "  make release-dry       Preview SemVer bump and CHANGELOG diff"
 	@echo "  make release           Auto SemVer bump, commit & tag"
+	@echo "  make release-patch     Patch SemVer bump, commit & tag"
 	@echo "  make release-minor     Minor SemVer bump, commit & tag"
 	@echo "  make release-major     Major SemVer bump, commit & tag"
 
@@ -80,11 +82,17 @@ docker-ps:
 docker-logs:
 	docker compose logs -f --tail=100
 
+version:
+	@echo "$(VERSION)"
+
 release-dry:
 	npm run release:dry
 
 release: check
 	npm run release
+
+release-patch: check
+	npx --yes commit-and-tag-version --release-as patch
 
 release-minor: check
 	npm run release:minor
