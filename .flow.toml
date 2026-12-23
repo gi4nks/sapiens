@@ -40,3 +40,9 @@ max_rule_tokens = 400
 "src/routes/*.ts" = "Reuse RouteContext helpers from src/routes/context.ts; keep src/app.ts thin."
 "src/**" = "TypeScript ESM: use explicit .js extensions on relative imports even in .ts files. Derive versions from package.json."
 "tests/**" = "Prefer targeted Vitest tests per module."
+
+# Optional execution & planning guardrails (uncomment to override defaults):
+# max_turns_per_step = 25          # Per-step turn cap (default: 25) to avoid runaway retry loops
+# plan_gate_mode = "warn"          # Plan Gate mode: "warn" (default) or "block" on risky combined refactors
+# [verify]
+# error_profile = "auto"           # Diagnostic extractor: "auto" | "generic" | "cargo" | "ts" | "python" | "java"

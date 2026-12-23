@@ -23,3 +23,6 @@
 - Keep `src/app.ts` thin; place new HTTP endpoints in the appropriate `src/routes/*.ts` plugin.
 - Never hardcode client or MCP server versions — read them from `package.json`.
 - Deploy runs via the host's atomic release-swap script and healthcheck against `/ready`.
+
+<!-- Local dev environment only — remove or comment out for repositories outside this environment -->
+- To publish an HTML report to PicoT, write `.tmp-report-<topic>.html` in the repo root and run `picot-upload .tmp-report-<topic>.html <topic>` (verifies SHA-256 and deletes the local file).
